@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.18)
-project(gn10_edf_core VERSION 0.1.0 LANGUAGES CXX CUDA)
+project(gn10_edf_matcher VERSION 0.1.0 LANGUAGES CXX CUDA)
 
 if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
  set(CMAKE_CUDA_ARCHITECTURES native)

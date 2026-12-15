@@ -12,7 +12,9 @@ endif()
 find_package(ament_cmake REQUIRED)
 
 find_package(CUDAToolkit REQUIRED) # for gn10_edf_core
-find_package(gn10_edf_core REQUIRED)
+find_package(gn10_edf_matcher REQUIRED)
+
+find_package(gn10_motion_prior REQUIRED)
 
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
