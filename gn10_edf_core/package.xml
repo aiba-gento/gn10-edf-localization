@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>gn10_loc</name>
+  <name>gn10_edf_localization</name>
   <version>0.0.0</version>
   <description>Direct map-base_link 3D LiDAR localization via CUDA 3D EDF. Fast, simple, and odometry-free.</description>
   <maintainer email="contact@gn10.org">Gento Aiba</maintainer>
