@@ -11,11 +11,19 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-# find dependencies
-find_package(ament_cmake REQUIRED)
-# uncomment the following section in order to fill in
-# further dependencies manually.
-# find_package(<dependency> REQUIRED)
+# gn10_edf_matcher
+find_package(CUDAToolkit REQUIRED)
+
+add_library(matcher STATIC
+  src/matcher/edf_matcher.cpp
+)
+
+target_include_directories(matcher PUBLIC
+  $<BUIILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:$include>
+)
+
+target_link_libraries(matcher PRIVATE CUDA::cudart)
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)

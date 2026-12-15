@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>gn10_edf_matcher</name>
+  <version>0.0.0</version>
+  <description>Direct map-base_link 3D LiDAR localization via CUDA 3D EDF. Fast, simple, and odometry-free.</description>
+  <maintainer email="contact@gn10.org">Gento Aiba</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>cmake</buildtool_depend>
+
+  <export>
+    <build_type>cmake</build_type>
+  </export>
+</package>
