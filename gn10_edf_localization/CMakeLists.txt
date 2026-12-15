@@ -13,13 +13,14 @@ find_package(ament_cmake REQUIRED)
 
 find_package(CUDAToolkit REQUIRED) # for gn10_edf_core
 find_package(gn10_edf_matcher REQUIRED)
-
 find_package(gn10_motion_prior REQUIRED)
 
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(std_srvs REQUIRED)
+find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 
 
