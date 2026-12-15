@@ -11,10 +11,6 @@ set(CMAKE_CUDA_STANDARD 17)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON) # for shared libraries (composable nodes)
 
-if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-  add_compile_options(-Wall -Wextra -Wpedantic)
-endif()
-
 # gn10_edf_matcher
 find_package(CUDAToolkit REQUIRED)
 
@@ -28,5 +24,10 @@ target_include_directories(matcher PUBLIC
 )
 
 target_link_libraries(matcher PRIVATE CUDA::cudart)
+
+target_compile_options(matcher PRIVATE
+  $<$<COMPILE_LANGUAGE:CXX>:-O3 -Wall -Wextra -Wpedantic>
+  $<$<COMPILE_LANGUAGE:CUDA>:-O3 --use_fast_math -Xcompiler=-Wno-pedantic>
+)
 
 ament_package()
