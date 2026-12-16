@@ -31,8 +31,33 @@ void MotionPrior::update(int64_t stamp_ns, const Pose6D& matched_pose)
         pose_histry_.pop_front();
     }
 
-    if (pose_histry_.size() >= 2) {
+    // Ensures a sufficient history exists
+    if (pose_histry_.size() < 2) {
+        return;
     }
+
+    // Ensure that the duration is appropriate for speed estimation
+    const double history_dt_s =
+        static_cast<double>(pose_histry_.back().stamp_ns - pose_histry_.front().stamp_ns) * 1e-9;
+    if (history_dt_s < config_.min_velocity_dt_s || history_dt_s > 1.0) {
+        return;
+    }
+
+    // Estimate the speed of each axis
+    float vx = static_cast<float>(
+        (pose_histry_.back().pose.x - pose_histry_.front().pose.x) / history_dt_s
+    );
+    float vy = static_cast<float>(
+        (pose_histry_.back().pose.y - pose_histry_.front().pose.y) / history_dt_s
+    );
+    float vz = static_cast<float>(
+        (pose_histry_.back().pose.z - pose_histry_.front().pose.z) / history_dt_s
+    );
+    // World corrdinate
+    vx_world_ = vx;
+    vy_world_ = vy;
+    vz_world_ = vz;
+    // Local corrdinate
 }
 
 Pose6D MotionPrior::predict(int64_t target_stamp_ns, bool planar_3dof) const {}
