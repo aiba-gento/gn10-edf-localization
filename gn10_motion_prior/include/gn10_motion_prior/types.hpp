@@ -40,7 +40,7 @@ struct ImuSample {
  */
 struct PriorConfig {
     // Extrapolate linear/yaw velocity from pose history
-    bool use_const_vel{true};
+    bool use_constant_velocity{true};
     // Integrate IMU angular velocity for rotation & deskew
     bool use_imu_rotation{false};
     // If true, integrate IMU wz only (ideal for 3DoF / vibrating legged robots)
