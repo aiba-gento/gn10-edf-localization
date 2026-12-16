@@ -35,6 +35,6 @@ void MotionPrior::update(int64_t stamp_ns, const Pose6D& matched_pose)
     }
 }
 
-Pose6D MotionPrior::predict(int64_t target_stamp_ns, bool planar_3dof = false) const {}
+Pose6D MotionPrior::predict(int64_t target_stamp_ns, bool planar_3dof) const {}
 
 }  // namespace gn10::motion_prior
