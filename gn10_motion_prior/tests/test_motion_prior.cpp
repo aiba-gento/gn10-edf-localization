@@ -8,6 +8,7 @@ using namespace gn10::motion_prior;
 
 namespace {
 constexpr float kPi        = 3.14159265358979323846f;
+constexpr float kDegToRad  = kPi / 180.0f;
 constexpr int64_t kMsToNs  = 1'000'000LL;
 constexpr int64_t kSecToNs = 1'000'000'000LL;
 }  // namespace
@@ -105,4 +106,19 @@ TEST(MotionPriorTest, ConstantVelocityExtrapolates6DoFAndClampsZIn3DoF)
     EXPECT_NEAR(predicted_3dof.y, 0.2f, 1e-4f);
     EXPECT_FLOAT_EQ(predicted_3dof.z, 0.3f);
     EXPECT_NEAR(predicted_3dof.yaw, 0.2f, 1e-4f);
+}
+
+TEST(MotionPriorTest, ConstantVelocityHandlesYawWarpAround)
+{
+    PriorConfig config{};
+    config.use_constant_velocity = true;
+    config.use_imu_rotation      = false;
+    config.min_velocity_dt_s     = 0.05f;
+    MotionPrior prior(config);
+
+    prior.update(0, Pose6D{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 175.0f * kDegToRad});
+    prior.update(100 * kMsToNs, Pose6D{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -175.0f * kDegToRad});
+
+    const Pose6D predicted = prior.predict(200 * kMsToNs);
+    EXPECT_NEAR(predicted.yaw, -165.0f * kDegToRad, 1e-3f);
 }
