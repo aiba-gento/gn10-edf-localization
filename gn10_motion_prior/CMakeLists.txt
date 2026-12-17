@@ -17,3 +17,8 @@ target_include_directories(motion_prior PUBLIC
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   target_compile_options(motion_prior PRIVATE -O3 -Wall -Wextra -Wpedantic)
 endif()
+
+enable_testing()
+add_executable(test_motion_prior tests/test_motion_prior.cpp)
+target_link_libraries(test_motion_prior PRIVATE motion_prior)
+add_test(NAME test_motion_prior COMMAND test_motion_prior)
