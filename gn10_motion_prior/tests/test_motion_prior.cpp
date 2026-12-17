@@ -122,3 +122,20 @@ TEST(MotionPriorTest, ConstantVelocityHandlesYawWarpAround)
     const Pose6D predicted = prior.predict(200 * kMsToNs);
     EXPECT_NEAR(predicted.yaw, -165.0f * kDegToRad, 1e-3f);
 }
+
+TEST(MotionPriorTest, LargePositionJumpResetsVelocity)
+{
+    PriorConfig config{};
+    config.use_constant_velocity = true;
+    config.use_imu_rotation      = false;
+    config.min_velocity_dt_s     = 0.05f;
+    config.jump_reset_distance_m = 0.20f;
+    MotionPrior prior(config);
+
+    prior.update(0, Pose6D{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f});
+    prior.update(100 * kMsToNs, Pose6D{0.1f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f});
+    prior.update(200 * kMsToNs, Pose6D{1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f});
+
+    const Pose6D predicted = prior.predict(300 * kMsToNs);
+    EXPECT_FLOAT_EQ(predicted.x, 1.0f);
+}
