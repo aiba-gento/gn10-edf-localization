@@ -1,8 +1,8 @@
 #include "gn10_motion_prior/motion_prior.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <numbers>
 
 namespace gn10::motion_prior {
 
