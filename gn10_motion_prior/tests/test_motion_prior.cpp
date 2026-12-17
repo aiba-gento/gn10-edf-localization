@@ -44,3 +44,24 @@ TEST(MotionPriorTest, PredictWithBothModesDisabledReturnsLastPose)
     EXPECT_FLOAT_EQ(predicted.pitch, last_pose.pitch);
     EXPECT_FLOAT_EQ(predicted.yaw, last_pose.yaw);
 }
+
+TEST(MotionPriorTest, PredictWithInvalidDtReturnsLastPose)
+{
+    PriorConfig config{};
+    config.use_constant_velocity = true;
+    config.use_imu_rotation      = false;
+    config.min_velocity_dt_s     = 0.05f;
+    MotionPrior prior(config);
+
+    const Pose6D last_pose{0.2f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    prior.update(1 * kSecToNs, Pose6D{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f});
+    prior.update(1 * kSecToNs + 200 * kMsToNs, last_pose);
+
+    const Pose6D predicted_past = prior.predict(1 * kSecToNs + 100 * kMsToNs);
+    const Pose6D predicted_same = prior.predict(1 * kSecToNs + 200 * kMsToNs);
+    const Pose6D predicted_far  = prior.predict(1 * kSecToNs + 200 * kMsToNs + 2500 * kMsToNs);
+
+    EXPECT_FLOAT_EQ(predicted_past.x, last_pose.x);
+    EXPECT_FLOAT_EQ(predicted_same.x, last_pose.x);
+    EXPECT_FLOAT_EQ(predicted_far.x, last_pose.x);
+}
