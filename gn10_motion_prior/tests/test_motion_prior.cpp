@@ -65,3 +65,18 @@ TEST(MotionPriorTest, PredictWithInvalidDtReturnsLastPose)
     EXPECT_FLOAT_EQ(predicted_same.x, last_pose.x);
     EXPECT_FLOAT_EQ(predicted_far.x, last_pose.x);
 }
+
+TEST(MotionPriorTest, UpdateBelowMinVelocityDtDoesNotExtrapolate)
+{
+    PriorConfig config{};
+    config.use_constant_velocity = true;
+    config.use_imu_rotation      = false;
+    config.min_velocity_dt_s     = 0.10f;
+    MotionPrior prior(config);
+
+    prior.update(0, Pose6D{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f});
+    prior.update(50 * kMsToNs, Pose6D{0.05f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f});
+
+    const Pose6D predicted = prior.predict(150 * kMsToNs);
+    EXPECT_FLOAT_EQ(predicted.x, 0.05f);
+}
