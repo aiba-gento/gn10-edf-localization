@@ -172,7 +172,7 @@ void MotionPrior::update(int64_t stamp_ns, const Pose6D& matched_pose)
         const float jump = std::hypot(matched_pose.x - last_pose_.x, matched_pose.y - last_pose_.y);
         // If the position jumps, reset the velocity prediction and position history.
         if (jump > config_.jump_reset_distance_m) {
-            pose_histry_.clear();
+            pose_history_.clear();
             vx_world_ = vy_world_ = vz_world_ = vyaw_ = 0.0f;
             vx_local_ = vy_local_ = vz_local_ = 0.0f;
         }
@@ -181,34 +181,34 @@ void MotionPrior::update(int64_t stamp_ns, const Pose6D& matched_pose)
     last_stamp_ns_ = stamp_ns;
     has_pose_      = true;
 
-    pose_histry_.push_back({stamp_ns, matched_pose});
+    pose_history_.push_back({stamp_ns, matched_pose});
     const int64_t window_ns = static_cast<int64_t>(config_.velocity_window_s * 1e9);
-    while (pose_histry_.size() > 2 && (stamp_ns - pose_histry_.front().stamp_ns) > window_ns) {
-        pose_histry_.pop_front();
+    while (pose_history_.size() > 2 && (stamp_ns - pose_history_.front().stamp_ns) > window_ns) {
+        pose_history_.pop_front();
     }
 
     // Ensures a sufficient history exists
-    if (pose_histry_.size() < 2) {
+    if (pose_history_.size() < 2) {
         return;
     }
 
     // Ensure that the duration is appropriate for speed estimation
     const float history_dt_s =
-        static_cast<float>(pose_histry_.back().stamp_ns - pose_histry_.front().stamp_ns) * 1e-9;
+        static_cast<float>(pose_history_.back().stamp_ns - pose_history_.front().stamp_ns) * 1e-9;
     if (history_dt_s < config_.min_velocity_dt_s || history_dt_s > 1.0) {
         return;
     }
 
     // Estimate the speed of each axis
-    float vx = (pose_histry_.back().pose.x - pose_histry_.front().pose.x) / history_dt_s;
-    float vy = (pose_histry_.back().pose.y - pose_histry_.front().pose.y) / history_dt_s;
-    float vz = (pose_histry_.back().pose.z - pose_histry_.front().pose.z) / history_dt_s;
+    float vx = (pose_history_.back().pose.x - pose_history_.front().pose.x) / history_dt_s;
+    float vy = (pose_history_.back().pose.y - pose_history_.front().pose.y) / history_dt_s;
+    float vz = (pose_history_.back().pose.z - pose_history_.front().pose.z) / history_dt_s;
     // World corrdinate
     vx_world_ = vx;
     vy_world_ = vy;
     vz_world_ = vz;
-    vyaw_ =
-        normalizeAngle(pose_histry_.back().pose.yaw - pose_histry_.front().pose.yaw) / history_dt_s;
+    vyaw_     = normalizeAngle(pose_history_.back().pose.yaw - pose_history_.front().pose.yaw) /
+                history_dt_s;
     // Local corrdinate
     const Mat3 Rt = matTranspose(rpyToMat(matched_pose.roll, matched_pose.pitch, matched_pose.yaw));
     vx_local_     = Rt[0] * vx_world_ + Rt[1] * vy_world_ + Rt[2] * vz_world_;
