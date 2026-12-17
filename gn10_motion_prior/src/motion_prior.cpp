@@ -182,7 +182,7 @@ void MotionPrior::update(int64_t stamp_ns, const Pose6D& matched_pose)
     has_pose_      = true;
 
     pose_history_.push_back({stamp_ns, matched_pose});
-    const int64_t window_ns = static_cast<int64_t>(config_.velocity_window_s * 1e9);
+    const int64_t window_ns = static_cast<int64_t>(config_.velocity_window_s * 1e9f);
     while (pose_history_.size() > 2 && (stamp_ns - pose_history_.front().stamp_ns) > window_ns) {
         pose_history_.pop_front();
     }
@@ -194,8 +194,8 @@ void MotionPrior::update(int64_t stamp_ns, const Pose6D& matched_pose)
 
     // Ensure that the duration is appropriate for speed estimation
     const float history_dt_s =
-        static_cast<float>(pose_history_.back().stamp_ns - pose_history_.front().stamp_ns) * 1e-9;
-    if (history_dt_s < config_.min_velocity_dt_s || history_dt_s > 1.0) {
+        static_cast<float>(pose_history_.back().stamp_ns - pose_history_.front().stamp_ns) * 1e-9f;
+    if (history_dt_s < config_.min_velocity_dt_s || history_dt_s > 1.0f) {
         return;
     }
 
