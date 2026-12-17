@@ -128,7 +128,9 @@ Pose6D MotionPrior::predict(int64_t target_stamp_ns, bool planar_3dof) const
     if (!has_pose_) return Pose6D{};
     // Predict target time's pose from last firm pose
     Pose6D predicted_pose = last_pose_;
-    const float dt        = static_cast<float>(target_stamp_ns - last_stamp_ns_) * 1e-9f;
+    if (!config_.use_constant_velocity && !config_.use_imu_rotation) return predicted_pose;
+    // Culculate delta time [sec] and check appropriate range
+    const float dt = static_cast<float>(target_stamp_ns - last_stamp_ns_) * 1e-9f;
     if (dt <= kMinPredictDtS || dt > kMaxPredictDtS) {
         return predicted_pose;
     }
