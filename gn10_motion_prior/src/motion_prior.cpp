@@ -37,6 +37,18 @@ Mat3 rpyToMat(float r, float p, float y)
     };
 }
 
+Mat3 matMul(const Mat3& A, const Mat3& B)
+{
+    Mat3 C{};
+    for (int row = 0; row < 3; row++) {
+        for (int column = 0; column < 3; column++) {
+            C[row * 3 + column] = A[row * 3 + 0] * B[0 * 3 + column] +
+                                  A[row * 3 + 1] * B[1 * 3 + column] +
+                                  A[row * 3 + 2] * B[2 * 3 + column];
+        }
+    }
+}
+
 Mat3 matTranspose(const Mat3& A)
 {
     return {A[0], A[3], A[6], A[1], A[4], A[7], A[2], A[5], A[8]};
