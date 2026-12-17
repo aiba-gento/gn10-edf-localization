@@ -246,7 +246,7 @@ TEST(MotionPriorTest, ImuGapExceedingMaxDtIsSkipped)
     prior.pushImu(ImuSample{500 * kMsToNs, 0.0f, 0.0f, 1.0f});
     prior.pushImu(ImuSample{600 * kMsToNs, 0.0f, 0.0f, 1.0f});
 
-    const Pose6D predicted = prior.predict(600 * kMsToNs, /*planar_3dof=*/false);
+    const Pose6D predicted = prior.predict(600 * kMsToNs, false);
     EXPECT_NEAR(predicted.yaw, 0.1f, 1e-3f);
 }
 
@@ -267,6 +267,6 @@ TEST(MotionPriorTest, ImuBufferRespectsMaxSize)
     }
 
     prior.update(200 * kMsToNs, Pose6D{});
-    const Pose6D predicted = prior.predict(290 * kMsToNs, /*planar_3dof=*/false);
+    const Pose6D predicted = prior.predict(290 * kMsToNs, false);
     EXPECT_NEAR(predicted.yaw, 0.09f, 1e-3f);
 }
