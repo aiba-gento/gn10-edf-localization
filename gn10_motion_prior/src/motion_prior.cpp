@@ -57,6 +57,40 @@ Mat3 matTranspose(const Mat3& A)
     return {A[0], A[3], A[6], A[1], A[4], A[7], A[2], A[5], A[8]};
 }
 
+/**
+ * @brief Calculate a rotation matrix from a rotation vector (Rodrigues' formula)
+ *
+ * @param vx Rotation vector x [rad]
+ * @param vy Rotation vector y [rad]
+ * @param vz Rotation vector z [rad]
+ * @return Mat3 3x3 rotation matrix (row-major)
+ */
+Mat3 expSO3(float vx, float vy, float vz)
+{
+    const float angle = std::sqrt(vx * vx + vy * vy + vz * vz);
+    if (angle < 1e-7f) {
+        return {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+    }
+
+    const float kx = vx / angle;
+    const float ky = vy / angle;
+    const float kz = vz / angle;
+    const float s  = std::sin(angle);
+    const float c  = 1.0f - std::cos(angle);
+
+    return {
+        1.0f - c * (ky * ky + kz * kz),
+        -s * kz + c * kx * ky,
+        s * ky + c * kx * kz,
+        s * kz + c * kx * ky,
+        1.0f - c * (kx * kx + kz * kz),
+        -s * kx + c * ky * kz,
+        -s * ky + c * kx * kz,
+        s * kx + c * ky * kz,
+        1.0f - c * (kx * kx + ky * ky)
+    };
+}
+
 Mat3 intergrateGyroSO3(const std::deque<ImuSample>& imu_buffer, int64_t t0_ns, int64_t t1_ns)
 {
     Mat3 R = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f};
