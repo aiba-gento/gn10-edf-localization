@@ -6,6 +6,22 @@
 
 namespace gn10::motion_prior {
 
+namespace {
+
+constexpr int kDeskewLutBins = 128;  // 128 * 36 B = 4.6 KB
+
+float normalizeAngle(float a)
+{
+    if (!std::isfinite(a)) return 0.0f;
+    constexpr float kTwoPi = 6.28318530717958647692f;
+    constexpr float kPi    = 3.14159265358979323846f;
+    a                      = std::fmod(a + kPi, kTwoPi);
+    if (a < 0.0f) a += kTwoPi;
+    return a - kPi;
+}
+
+}  // namespace
+
 MotionPrior::MotionPrior(const PriorConfig& config) : config_(config) {}
 
 void MotionPrior::pushImu(const ImuSample& sample) {}
