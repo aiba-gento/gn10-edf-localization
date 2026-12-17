@@ -7,6 +7,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 add_library(motion_prior STATIC
   src/motion_prior.cpp
+  src/scan_buffer.cpp
 )
 
 target_include_directories(motion_prior PUBLIC
@@ -21,7 +22,11 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
   find_package(GTest REQUIRED)
-  add_executable(test_motion_prior tests/test_predict.cpp tests/test_imu_integration.cpp)
+  add_executable(test_motion_prior
+    tests/test_predict.cpp
+    tests/test_imu_integration.cpp
+    tests/test_scan_buffer.cpp
+  )
   target_link_libraries(test_motion_prior PRIVATE motion_prior GTest::gtest_main)
   include(GoogleTest)
   gtest_discover_tests(test_motion_prior)
