@@ -135,6 +135,7 @@ Pose6D MotionPrior::predict(int64_t target_stamp_ns, bool planar_3dof) const
         return predicted_pose;
     }
 
+    // Constant-speed interpolation for planer velocity
     if (config_.use_constant_velocity) {
         predicted_pose.x += vx_world_ * dt;
         predicted_pose.y += vy_world_ * dt;
@@ -144,8 +145,10 @@ Pose6D MotionPrior::predict(int64_t target_stamp_ns, bool planar_3dof) const
         }
     }
 
+    // Insufficient IMU data accumulated or IMU is disabled
     if (!config_.use_imu_rotation || imu_buffer_.empty()) {
         if (config_.use_constant_velocity) {
+            // Constant-speed interpolation for the yaw angle
             predicted_pose.yaw = normalizeAngle(last_pose_.yaw + vyaw_ * dt);
         }
         return predicted_pose;
