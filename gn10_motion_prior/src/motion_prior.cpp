@@ -8,7 +8,9 @@ namespace gn10::motion_prior {
 
 namespace {
 
-constexpr int kDeskewLutBins = 128;  // 128 * 36 B = 4.6 KB
+constexpr int kDeskewLutBins   = 128;  // 128 * 36 B = 4.6 KB
+constexpr float kMinPredictDtS = 1e-5f;
+constexpr float kMaxPredictDtS = 2.0f;
 
 using Mat3 = std::array<float, 9>;
 
@@ -120,6 +122,16 @@ void MotionPrior::update(int64_t stamp_ns, const Pose6D& matched_pose)
     vz_local_     = Rt[6] * vx_world_ + Rt[7] * vy_world_ + Rt[8] * vz_world_;
 }
 
-Pose6D MotionPrior::predict(int64_t target_stamp_ns, bool planar_3dof) const {}
+Pose6D MotionPrior::predict(int64_t target_stamp_ns, bool planar_3dof) const
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!has_pose_) return Pose6D{};
+    // Predict target time's pose from last firm pose
+    Pose6D predicted_pose = last_pose_;
+    const float dt        = static_cast<float>(target_stamp_ns - last_stamp_ns_) * 1e-9f;
+    if (dt <= kMinPredictDtS || dt > kMaxPredictDtS) {
+        return predicted_pose;
+    }
+}
 
 }  // namespace gn10::motion_prior
