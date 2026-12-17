@@ -80,3 +80,29 @@ TEST(MotionPriorTest, UpdateBelowMinVelocityDtDoesNotExtrapolate)
     const Pose6D predicted = prior.predict(150 * kMsToNs);
     EXPECT_FLOAT_EQ(predicted.x, 0.05f);
 }
+
+// constant velocity & jump
+
+TEST(MotionPriorTest, ConstantVelocityExtrapolates6DoFAndClampsZIn3DoF)
+{
+    PriorConfig config{};
+    config.use_constant_velocity = true;
+    config.use_imu_rotation      = false;
+    config.min_velocity_dt_s     = 0.05f;
+    MotionPrior prior(config);
+
+    prior.update(0, Pose6D{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f});
+    prior.update(100 * kMsToNs, Pose6D{0.1f, 0.1f, 0.3f, 0.0f, 0.0f, 0.1f});
+
+    const Pose6D predicted_6dof = prior.predict(200 * kMsToNs, false);
+    EXPECT_NEAR(predicted_6dof.x, 0.2f, 1e-4f);
+    EXPECT_NEAR(predicted_6dof.y, 0.2f, 1e-4f);
+    EXPECT_NEAR(predicted_6dof.z, 0.6f, 1e-4f);
+    EXPECT_NEAR(predicted_6dof.yaw, 0.2f, 1e-4f);
+
+    const Pose6D predicted_3dof = prior.predict(200 * kMsToNs, true);
+    EXPECT_NEAR(predicted_3dof.x, 0.2f, 1e-4f);
+    EXPECT_NEAR(predicted_3dof.y, 0.2f, 1e-4f);
+    EXPECT_FLOAT_EQ(predicted_3dof.z, 0.3f);
+    EXPECT_NEAR(predicted_3dof.yaw, 0.2f, 1e-4f);
+}
