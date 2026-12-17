@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <vector>
 
 namespace gn10::motion_prior {
@@ -10,14 +11,11 @@ namespace {
 
 constexpr int kDeskewLutBins = 128;  // 128 * 36 B = 4.6 KB
 
-float normalizeAngle(float a)
+float normalizeAngle(float angle)
 {
-    if (!std::isfinite(a)) return 0.0f;
+    if (!std::isfinite(angle)) return 0.0f;
     constexpr float kTwoPi = 6.28318530717958647692f;
-    constexpr float kPi    = 3.14159265358979323846f;
-    a                      = std::fmod(a + kPi, kTwoPi);
-    if (a < 0.0f) a += kTwoPi;
-    return a - kPi;
+    return std::remainder(angle, kTwoPi);
 }
 
 }  // namespace
