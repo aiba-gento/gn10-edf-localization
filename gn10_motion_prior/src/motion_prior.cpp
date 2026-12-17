@@ -48,13 +48,16 @@ MotionPrior::MotionPrior(const PriorConfig& config) : config_(config) {}
 
 void MotionPrior::pushImu(const ImuSample& sample)
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     imu_buffer_.push_back(sample);
     while (imu_buffer_.size() > config_.imu_buffer_size) {
         imu_buffer_.pop_front();
     }
 }
+
 void MotionPrior::update(int64_t stamp_ns, const Pose6D& matched_pose)
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     if (has_pose_) {
         // The difference between the new position and the previous position.
         const float jump = std::hypot(matched_pose.x - last_pose_.x, matched_pose.y - last_pose_.y);
