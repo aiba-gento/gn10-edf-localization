@@ -11,11 +11,31 @@ namespace {
 
 constexpr int kDeskewLutBins = 128;  // 128 * 36 B = 4.6 KB
 
+using Mat3 = std::array<float, 9>;
+
 float normalizeAngle(float angle)
 {
     if (!std::isfinite(angle)) return 0.0f;
     constexpr float kTwoPi = 6.28318530717958647692f;
     return std::remainder(angle, kTwoPi);
+}
+
+Mat3 rpyToMat(float r, float p, float y)
+{
+    const float cr = std::cos(r), sr = std::sin(r);
+    const float cp = std::cos(p), sp = std::sin(p);
+    const float cy = std::cos(y), sy = std::sin(y);
+    return {
+        cy * cp,
+        cy * sp * sr - sy * cr,
+        cy * sp * cr + sy * sr,
+        sy * cp,
+        sy * sp * sr + cy * cr,
+        sy * sp * cr - cy * sr,
+        -sp,
+        cp * sr,
+        cp * cr
+    };
 }
 
 }  // namespace
