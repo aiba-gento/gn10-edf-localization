@@ -11,6 +11,7 @@ namespace {
 constexpr int kDeskewLutBins   = 128;  // 128 * 36 B = 4.6 KB
 constexpr float kMinPredictDtS = 1e-5f;
 constexpr float kMaxPredictDtS = 2.0f;
+constexpr float kMaxImuGapS    = 0.25f;
 
 using Mat3 = std::array<float, 9>;
 
@@ -91,33 +92,41 @@ Mat3 expSO3(float vx, float vy, float vz)
     };
 }
 
-Mat3 intergrateGyroSO3(const std::deque<ImuSample>& imu_buffer, int64_t t0_ns, int64_t t1_ns)
+/**
+ * @brief Integrate IMU gyro measurements on SO(3) over [t0_ns, t1_ns]
+ *
+ * @param imu_buffer IMU buffer
+ * @param t0_ns Start timestamp [ns]
+ * @param t1_ns End timestamp [ns]
+ * @return Mat3 Relative rotation matrix from t0_ns to t1_ns
+ */
+Mat3 integrateGyroSO3(const std::deque<ImuSample>& imu_buffer, int64_t t0_ns, int64_t t1_ns)
 {
     Mat3 R = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f};
     if (imu_buffer.empty() || t0_ns == t1_ns) return R;
 
-    const bool forward         = (t1_ns > t0_ns);
-    const int64_t t0_forwarded = forward ? t0_ns : t1_ns;
-    const int64_t t1_forwarded = forward ? t1_ns : t0_ns;
+    const bool forward       = (t1_ns > t0_ns);
+    const int64_t t_start_ns = forward ? t0_ns : t1_ns;
+    const int64_t t_end_ns   = forward ? t1_ns : t0_ns;
 
     auto iterator = std::lower_bound(
-        imu_buffer.begin(), imu_buffer.end(), t0_forwarded, [](const ImuSample& s, int64_t t) {
+        imu_buffer.begin(), imu_buffer.end(), t_start_ns, [](const ImuSample& s, int64_t t) {
             return s.stamp_ns < t;
         }
     );
     if (iterator != imu_buffer.begin()) --iterator;
 
-    int64_t current_time = t0_forwarded;
-    while (iterator != imu_buffer.end() && current_time < t1_forwarded) {
+    int64_t current_time = t_start_ns;
+    while (iterator != imu_buffer.end() && current_time < t_end_ns) {
         auto next_iterator = iterator + 1;
         // End time of the interval to which the IMU sample is applied
         int64_t seg_end = (next_iterator != imu_buffer.end())
-                              ? std::min(next_iterator->stamp_ns, t1_forwarded)
-                              : t1_forwarded;
+                              ? std::min(next_iterator->stamp_ns, t_end_ns)
+                              : t_end_ns;
 
         if (seg_end > current_time) {
             const float dt = static_cast<float>(seg_end - current_time) * 1e-9f;
-            if (dt > 0.0f && dt < 0.25f) {
+            if (dt > 0.0f && dt < kMaxImuGapS) {
                 float wx = iterator->wx;
                 float wy = iterator->wy;
                 float wz = iterator->wz;
