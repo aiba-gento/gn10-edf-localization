@@ -223,13 +223,13 @@ Pose6D MotionPrior::predict(int64_t target_stamp_ns, bool planar_3dof) const
     // Predict target time's pose from last firm pose
     Pose6D predicted_pose = last_pose_;
     if (!config_.use_constant_velocity && !config_.use_imu_rotation) return predicted_pose;
-    // Culculate delta time [sec] and check appropriate range
+    // Calculate delta time [sec] and check appropriate range
     const float dt = static_cast<float>(target_stamp_ns - last_stamp_ns_) * 1e-9f;
     if (dt <= kMinPredictDtS || dt > kMaxPredictDtS) {
         return predicted_pose;
     }
 
-    // Constant-speed interpolation for planer velocity
+    // Constant-speed interpolation for planar velocity
     if (config_.use_constant_velocity) {
         predicted_pose.x += vx_world_ * dt;
         predicted_pose.y += vy_world_ * dt;
@@ -247,6 +247,22 @@ Pose6D MotionPrior::predict(int64_t target_stamp_ns, bool planar_3dof) const
         }
         return predicted_pose;
     }
+
+    // Predict rotation
+    const Mat3 dR = integrateGyroSO3(imu_buffer_, last_stamp_ns_, target_stamp_ns);
+    if (!config_.imu_yaw_only && !planar_3dof) {
+        // SO(3)
+        const Mat3 R_current   = rpyToMat(last_pose_.roll, last_pose_.pitch, last_pose_.yaw);
+        const Mat3 R_predicted = matMul(R_current, dR);
+        predicted_pose.pitch   = std::asin(std::clamp(-R_predicted[6], -1.0f, 1.0f));
+        predicted_pose.roll    = std::atan2(R_predicted[7], R_predicted[8]);
+        predicted_pose.yaw     = std::atan2(R_predicted[3], R_predicted[0]);
+    } else {
+        // Yaw angle only prediction
+        const float dyaw   = std::atan2(dR[3], dR[0]);
+        predicted_pose.yaw = normalizeAngle(last_pose_.yaw + dyaw);
+    }
+    return predicted_pose;
 }
 
 }  // namespace gn10::motion_prior
