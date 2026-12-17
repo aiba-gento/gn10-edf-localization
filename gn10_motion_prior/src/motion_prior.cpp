@@ -96,24 +96,52 @@ Mat3 intergrateGyroSO3(const std::deque<ImuSample>& imu_buffer, int64_t t0_ns, i
     Mat3 R = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f};
     if (imu_buffer.empty() || t0_ns == t1_ns) return R;
 
-    const bool forward    = (t1_ns > t0_ns);
-    const int64_t t_start = forward ? t0_ns : t1_ns;
-    const int64_t t_end   = forward ? t1_ns : t0_ns;
+    const bool forward         = (t1_ns > t0_ns);
+    const int64_t t0_forwarded = forward ? t0_ns : t1_ns;
+    const int64_t t1_forwarded = forward ? t1_ns : t0_ns;
 
     auto iterator = std::lower_bound(
-        imu_buffer.begin(), imu_buffer.end(), t_start, [](const ImuSample& s, int64_t t) {
+        imu_buffer.begin(), imu_buffer.end(), t0_forwarded, [](const ImuSample& s, int64_t t) {
             return s.stamp_ns < t;
         }
     );
     if (iterator != imu_buffer.begin()) --iterator;
 
-    int64_t current_time = t_start;
-    while (iterator != imu_buffer.end() && current_time < t_end) {
+    int64_t current_time = t0_forwarded;
+    while (iterator != imu_buffer.end() && current_time < t1_forwarded) {
         auto next_iterator = iterator + 1;
+        // End time of the interval to which the IMU sample is applied
+        int64_t seg_end = (next_iterator != imu_buffer.end())
+                              ? std::min(next_iterator->stamp_ns, t1_forwarded)
+                              : t1_forwarded;
+
+        if (seg_end > current_time) {
+            const float dt = static_cast<float>(seg_end - current_time) * 1e-9f;
+            if (dt > 0.0f && dt < 0.25f) {
+                float wx = iterator->wx;
+                float wy = iterator->wy;
+                float wz = iterator->wz;
+
+                if (next_iterator != imu_buffer.end()) {
+                    wx = 0.5f * (iterator->wx + next_iterator->wx);
+                    wy = 0.5f * (iterator->wy + next_iterator->wy);
+                    wz = 0.5f * (iterator->wz + next_iterator->wz);
+                }
+
+                R = matMul(R, expSO3(wx * dt, wy * dt, wz * dt));
+            }
+            current_time = seg_end;
+        }
+
+        if (next_iterator == imu_buffer.end()) {
+            break;
+        }
+        iterator = next_iterator;
     }
 
     return forward ? R : matTranspose(R);
 }
+
 }  // namespace
 
 MotionPrior::MotionPrior(const PriorConfig& config) : config_(config) {}
