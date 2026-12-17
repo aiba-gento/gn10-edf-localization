@@ -47,6 +47,7 @@ Mat3 matMul(const Mat3& A, const Mat3& B)
                                   A[row * 3 + 2] * B[2 * 3 + column];
         }
     }
+    return C;
 }
 
 Mat3 matTranspose(const Mat3& A)
