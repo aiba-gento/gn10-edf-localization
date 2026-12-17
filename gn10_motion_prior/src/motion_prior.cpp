@@ -57,6 +57,29 @@ Mat3 matTranspose(const Mat3& A)
     return {A[0], A[3], A[6], A[1], A[4], A[7], A[2], A[5], A[8]};
 }
 
+Mat3 intergrateGyroSO3(const std::deque<ImuSample>& imu_buffer, int64_t t0_ns, int64_t t1_ns)
+{
+    Mat3 R = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+    if (imu_buffer.empty() || t0_ns == t1_ns) return R;
+
+    const bool forward    = (t1_ns > t0_ns);
+    const int64_t t_start = forward ? t0_ns : t1_ns;
+    const int64_t t_end   = forward ? t1_ns : t0_ns;
+
+    auto iterator = std::lower_bound(
+        imu_buffer.begin(), imu_buffer.end(), t_start, [](const ImuSample& s, int64_t t) {
+            return s.stamp_ns < t;
+        }
+    );
+    if (iterator != imu_buffer.begin()) --iterator;
+
+    int64_t current_time = t_start;
+    while (iterator != imu_buffer.end() && current_time < t_end) {
+        auto next_iterator = iterator + 1;
+    }
+
+    return forward ? R : matTranspose(R);
+}
 }  // namespace
 
 MotionPrior::MotionPrior(const PriorConfig& config) : config_(config) {}
