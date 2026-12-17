@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
-#include <vector>
 
 namespace gn10::motion_prior {
 
@@ -36,6 +35,11 @@ Mat3 rpyToMat(float r, float p, float y)
         cp * sr,
         cp * cr
     };
+}
+
+Mat3 matTranspose(const Mat3& A)
+{
+    return {A[0], A[3], A[6], A[1], A[4], A[7], A[2], A[5], A[8]};
 }
 
 }  // namespace
