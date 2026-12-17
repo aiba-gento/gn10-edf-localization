@@ -134,6 +134,22 @@ Pose6D MotionPrior::predict(int64_t target_stamp_ns, bool planar_3dof) const
     if (dt <= kMinPredictDtS || dt > kMaxPredictDtS) {
         return predicted_pose;
     }
+
+    if (config_.use_constant_velocity) {
+        predicted_pose.x += vx_world_ * dt;
+        predicted_pose.y += vy_world_ * dt;
+        // Constant-speed interpolation for the z-axis is not used in 3DoF.
+        if (!planar_3dof) {
+            predicted_pose.z += vz_world_ * dt;
+        }
+    }
+
+    if (!config_.use_imu_rotation || imu_buffer_.empty()) {
+        if (config_.use_constant_velocity) {
+            predicted_pose.yaw = normalizeAngle(last_pose_.yaw + vyaw_ * dt);
+        }
+        return predicted_pose;
+    }
 }
 
 }  // namespace gn10::motion_prior
