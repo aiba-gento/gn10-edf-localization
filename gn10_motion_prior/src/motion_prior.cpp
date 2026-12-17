@@ -51,26 +51,22 @@ void MotionPrior::update(int64_t stamp_ns, const Pose6D& matched_pose)
     }
 
     // Ensure that the duration is appropriate for speed estimation
-    const double history_dt_s =
-        static_cast<double>(pose_histry_.back().stamp_ns - pose_histry_.front().stamp_ns) * 1e-9;
+    const float history_dt_s =
+        static_cast<float>(pose_histry_.back().stamp_ns - pose_histry_.front().stamp_ns) * 1e-9;
     if (history_dt_s < config_.min_velocity_dt_s || history_dt_s > 1.0) {
         return;
     }
 
     // Estimate the speed of each axis
-    float vx = static_cast<float>(
-        (pose_histry_.back().pose.x - pose_histry_.front().pose.x) / history_dt_s
-    );
-    float vy = static_cast<float>(
-        (pose_histry_.back().pose.y - pose_histry_.front().pose.y) / history_dt_s
-    );
-    float vz = static_cast<float>(
-        (pose_histry_.back().pose.z - pose_histry_.front().pose.z) / history_dt_s
-    );
+    float vx = (pose_histry_.back().pose.x - pose_histry_.front().pose.x) / history_dt_s;
+    float vy = (pose_histry_.back().pose.y - pose_histry_.front().pose.y) / history_dt_s;
+    float vz = (pose_histry_.back().pose.z - pose_histry_.front().pose.z) / history_dt_s;
     // World corrdinate
     vx_world_ = vx;
     vy_world_ = vy;
     vz_world_ = vz;
+    vyaw_ =
+        normalizeAngle(pose_histry_.back().pose.yaw - pose_histry_.front().pose.yaw) / history_dt_s;
     // Local corrdinate
 }
 
