@@ -92,6 +92,10 @@ void MotionPrior::update(int64_t stamp_ns, const Pose6D& matched_pose)
     vyaw_ =
         normalizeAngle(pose_histry_.back().pose.yaw - pose_histry_.front().pose.yaw) / history_dt_s;
     // Local corrdinate
+    const Mat3 Rt = matTranspose(rpyToMat(matched_pose.roll, matched_pose.pitch, matched_pose.yaw));
+    vx_local_     = Rt[0] * vx_world_ + Rt[1] * vy_world_ + Rt[2] * vz_world_;
+    vy_local_     = Rt[3] * vx_world_ + Rt[4] * vy_world_ + Rt[5] * vz_world_;
+    vz_local_     = Rt[6] * vx_world_ + Rt[7] * vy_world_ + Rt[8] * vz_world_;
 }
 
 Pose6D MotionPrior::predict(int64_t target_stamp_ns, bool planar_3dof) const {}
