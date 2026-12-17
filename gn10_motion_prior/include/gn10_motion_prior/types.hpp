@@ -49,8 +49,6 @@ struct PriorConfig {
     float velocity_window_s{0.20f};
     // Minimum history span required before extrapolating [s]
     float min_velocity_dt_s{0.10f};
-    // Physical speed clamp [m/s]
-    float max_linear_velocity_mps{15.0f};
     // Reset velocity history after large pose jump (e.g. fallback)
     float jump_reset_distance_m{0.20f};
     // Max retained IMU samples
