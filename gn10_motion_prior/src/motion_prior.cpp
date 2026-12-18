@@ -300,24 +300,28 @@ void MotionPrior::deskewToPoints(
             vy = vy_local_;
             vz = vz_local_;
         }
-        // Make a look up table for deskew
+
         if (config_.use_imu_rotation && !imu_buffer_.empty()) {
             do_rot = true;
             look_up_table.resize(static_cast<size_t>(kDeskewLutBins));
             const double step_ns =
                 static_cast<double>(t_max - t_min) / static_cast<double>(kDeskewLutBins - 1);
             Mat3 R_current   = integrateGyroSO3(imu_buffer_, ref_stamp_ns, t_min);
-            look_up_table[0] = R_current;
+            look_up_table[0] = R_current;  // Rotate matrix for position at start of scan
 
-            for (int b = 1; b < kDeskewLutBins; b++) {
-                const int64_t tb0 = t_min + static_cast<int64_t>(std::llround((b - 1) * step_ns));
-                const int64_t tb1 = t_min + static_cast<int64_t>(std::llround(b * step_ns));
-                R_current         = matMul(R_current, integrateGyroSO3(imu_buffer_, tb0, tb1));
-                look_up_table[static_cast<size_t>(b)] = R_current;
+            // Make a lookup table
+            for (int bin = 1; bin < kDeskewLutBins; bin++) {
+                // Integration range [tb0, tb1]
+                const int64_t tb0 = t_min + static_cast<int64_t>(std::llround((bin - 1) * step_ns));
+                const int64_t tb1 = t_min + static_cast<int64_t>(std::llround(bin * step_ns));
+                // Calculate the R_current by multiplying the last position by a delta R
+                R_current = matMul(R_current, integrateGyroSO3(imu_buffer_, tb0, tb1));
+                look_up_table[static_cast<size_t>(bin)] = R_current;
             }
         }
     }  // mutex unlocked
 
+    // Linar deskew only
     if (!do_rot) {
         for (size_t i = 0; i < count; i++) {
             const float dt_ref = static_cast<float>(points[i].stamp_ns - ref_stamp_ns) * 1e-9f;
@@ -329,15 +333,17 @@ void MotionPrior::deskewToPoints(
     }
 
     const float inv_scan_duration = static_cast<float>(kDeskewLutBins - 1) / scan_duration_s;
+    // Deskew(Linar + Angular) all points by lookup table
     for (size_t i = 0; i < count; i++) {
         const TimedPoint& p = points[i];
-        const float dt_min  = static_cast<float>(p.stamp_ns - t_min) * 1e-9f;
-        const int b         = std::clamp(
+        // Calculate nearest bin by timestamp each points
+        const float dt_min = static_cast<float>(p.stamp_ns - t_min) * 1e-9f;
+        const int bin      = std::clamp(
             static_cast<int>(dt_min * inv_scan_duration + 0.5f) /* Rounding off */,
             0,
             kDeskewLutBins - 1
         );
-        const Mat3& R      = look_up_table[static_cast<size_t>(b)];
+        const Mat3& R      = look_up_table[static_cast<size_t>(bin)];
         const float dt_ref = static_cast<float>(p.stamp_ns - ref_stamp_ns) * 1e-9f;
         out_points[i].x    = R[0] * p.x + R[1] * p.y + R[2] * p.z + vx * dt_ref;
         out_points[i].y    = R[3] * p.x + R[4] * p.y + R[5] * p.z + vy * dt_ref;
