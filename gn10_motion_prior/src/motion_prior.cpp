@@ -283,7 +283,7 @@ void MotionPrior::deskewToPoints(
     }
     const float span_s = static_cast<float>(t_max - t_min) * 1e-9f;
 
-    if (span_s < 1e-6f) {
+    if ((!config_.use_constant_velocity && !config_.use_imu_rotation) || span_s < 1e-6f) {
         for (size_t i = 0; i < count; i++) {
             out_points[i] = {points[i].x, points[i].y, points[i].z};
         }
@@ -294,13 +294,6 @@ void MotionPrior::deskewToPoints(
     bool do_rot = false;
     {  // mutex lock
         std::lock_guard<std::mutex> lock(mutex_);
-        // Cancel deskew points
-        if ((!config_.use_constant_velocity && !config_.use_imu_rotation)) {
-            for (size_t i = 0; i < count; i++) {
-                out_points[i] = {points[i].x, points[i].y, points[i].z};
-            }
-            return;
-        }
         if (config_.use_constant_velocity) {
             vx = vx_local_;
             vy = vy_local_;
