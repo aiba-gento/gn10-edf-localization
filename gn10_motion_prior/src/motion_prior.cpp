@@ -281,9 +281,10 @@ void MotionPrior::deskewToPoints(
         if (t < t_min) t_min = t;
         if (t > t_max) t_max = t;
     }
-    const float span_s = static_cast<float>(t_max - t_min) * 1e-9f;
+    const float scan_duration_s = static_cast<float>(t_max - t_min) * 1e-9f;
 
-    if ((!config_.use_constant_velocity && !config_.use_imu_rotation) || span_s < 1e-6f) {
+    if ((!config_.use_constant_velocity && !config_.use_imu_rotation) || scan_duration_s < 1e-6f) {
+        // Return raw points
         for (size_t i = 0; i < count; i++) {
             out_points[i] = {points[i].x, points[i].y, points[i].z};
         }
@@ -299,7 +300,7 @@ void MotionPrior::deskewToPoints(
             vy = vy_local_;
             vz = vz_local_;
         }
-
+        // Make a look up table for deskew
         if (config_.use_imu_rotation && !imu_buffer_.empty()) {
             do_rot = true;
             look_up_table.resize(static_cast<size_t>(kDeskewLutBins));
@@ -327,12 +328,15 @@ void MotionPrior::deskewToPoints(
         return;
     }
 
-    const float inv_step_s = static_cast<float>(kDeskewLutBins - 1) / span_s;
+    const float inv_scan_duration = static_cast<float>(kDeskewLutBins - 1) / scan_duration_s;
     for (size_t i = 0; i < count; i++) {
         const TimedPoint& p = points[i];
         const float dt_min  = static_cast<float>(p.stamp_ns - t_min) * 1e-9f;
-        const int b =
-            std::clamp(static_cast<int>(dt_min * inv_step_s + 0.5f), 0, kDeskewLutBins - 1);
+        const int b         = std::clamp(
+            static_cast<int>(dt_min * inv_scan_duration + 0.5f) /* Rounding off */,
+            0,
+            kDeskewLutBins - 1
+        );
         const Mat3& R      = look_up_table[static_cast<size_t>(b)];
         const float dt_ref = static_cast<float>(p.stamp_ns - ref_stamp_ns) * 1e-9f;
         out_points[i].x    = R[0] * p.x + R[1] * p.y + R[2] * p.z + vx * dt_ref;
