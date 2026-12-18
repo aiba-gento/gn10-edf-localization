@@ -265,4 +265,23 @@ Pose6D MotionPrior::predict(int64_t target_stamp_ns, bool planar_3dof) const
     return predicted_pose;
 }
 
+void MotionPrior::deskewToPoints(
+    const TimedPoint* points, size_t count, int64_t ref_stamp_ns, Point3f* out_points
+) const
+{
+    // Guard invaid input
+    if (!points || !out_points || count == 0) return;
+
+    std::vector<Mat3> look_up_table;
+    // Search timestamp that start and end of the input points
+    int64_t t_min = points[0].stamp_ns;
+    int64_t t_max = points[0].stamp_ns;
+    for (size_t i = 0; i < count; i++) {
+        const int64_t t = points[i].stamp_ns;
+        if (t < t_min) t_min = t;
+        if (t > t_max) t_max = t;
+    }
+    const float span_s = static_cast<float>(t_max - t_min) * 1e-9f;
+}
+
 }  // namespace gn10::motion_prior

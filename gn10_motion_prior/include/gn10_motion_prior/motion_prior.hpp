@@ -36,6 +36,10 @@ public:
      */
     Pose6D predict(int64_t target_stamp_ns, bool planar_3dof = false) const;
 
+    void deskewToPoints(
+        const TimedPoint* points, size_t count, int64_t ref_stamp_ns, Point3f* out_points
+    ) const;
+
 private:
     struct PoseStamp {
         int64_t stamp_ns{0};
