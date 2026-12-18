@@ -26,6 +26,7 @@ if(BUILD_TESTING)
     tests/test_predict.cpp
     tests/test_imu_integration.cpp
     tests/test_scan_buffer.cpp
+    tests/test_deskew.cpp
   )
   target_link_libraries(test_motion_prior PRIVATE motion_prior GTest::gtest_main)
   include(GoogleTest)
