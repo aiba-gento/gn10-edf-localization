@@ -282,6 +282,36 @@ void MotionPrior::deskewToPoints(
         if (t > t_max) t_max = t;
     }
     const float span_s = static_cast<float>(t_max - t_min) * 1e-9f;
+
+    float vx = 0.0f, vy = 0.0f, vz = 0.0f;
+    bool do_rot = false;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        // Cancel deskew points
+        if ((!config_.use_constant_velocity && !config_.use_imu_rotation) || span_s < 1e-6f) {
+            for (size_t i = 0; i < count; i++) {
+                out_points[i] = {points[i].x, points[i].y, points[i].z};
+            }
+            return;
+        }
+        if (config_.use_constant_velocity) {
+            vx = vx_local_;
+            vy = vy_local_;
+            vz = vz_local_;
+        }
+
+        if (config_.use_imu_rotation && !imu_buffer_.empty()) {
+            do_rot = true;
+            look_up_table.resize(static_cast<size_t>(kDeskewLutBins));
+            const double step_ns =
+                static_cast<double>(t_max - t_min) / static_cast<double>(kDeskewLutBins - 1);
+            Mat3 R_current   = integrateGyroSO3(imu_buffer_, ref_stamp_ns, t_min);
+            look_up_table[0] = R_current;
+
+            for (int i = 0; i < kDeskewLutBins; i++) {
+            }
+        }
+    }
 }
 
 }  // namespace gn10::motion_prior
