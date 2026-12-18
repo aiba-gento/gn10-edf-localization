@@ -321,7 +321,7 @@ void MotionPrior::deskewToPoints(
         }
     }  // mutex unlocked
 
-    // Linar deskew only
+    // Linear deskew only
     if (!do_rot) {
         for (size_t i = 0; i < count; i++) {
             const float dt_ref = static_cast<float>(points[i].stamp_ns - ref_stamp_ns) * 1e-9f;
@@ -332,16 +332,14 @@ void MotionPrior::deskewToPoints(
         return;
     }
 
-    const float inv_scan_duration = static_cast<float>(kDeskewLutBins - 1) / scan_duration_s;
-    // Deskew(Linar + Angular) all points by lookup table
+    const float bins_per_sec = static_cast<float>(kDeskewLutBins - 1) / scan_duration_s;
+    // Deskew(Linear + Angular) all points by lookup table
     for (size_t i = 0; i < count; i++) {
         const TimedPoint& p = points[i];
         // Calculate nearest bin by timestamp each points
         const float dt_min = static_cast<float>(p.stamp_ns - t_min) * 1e-9f;
         const int bin      = std::clamp(
-            static_cast<int>(dt_min * inv_scan_duration + 0.5f) /* Rounding off */,
-            0,
-            kDeskewLutBins - 1
+            static_cast<int>(dt_min * bins_per_sec + 0.5f) /* Rounding off */, 0, kDeskewLutBins - 1
         );
         const Mat3& R      = look_up_table[static_cast<size_t>(bin)];
         const float dt_ref = static_cast<float>(p.stamp_ns - ref_stamp_ns) * 1e-9f;
