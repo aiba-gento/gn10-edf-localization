@@ -23,17 +23,22 @@ const std::vector<TimedPoint>& ScanBuffer::pushAndGet(
     const TimedPoint* incoming, size_t count, int64_t ref_stamp_ns
 )
 {
+    // No window mode (window_s_ approx. equal 0)
     if (window_s_ <= kMinWindowS) {
+        // Guard null pointer and invalid configuration
         if (!incoming || count == 0 || max_points_ == 0) {
             buffer_.clear();
             return buffer_;
         }
+        // Keep only the latest max_points_ points
         const size_t offset = (count > max_points_) ? (count - max_points_) : 0;
         buffer_.assign(incoming + offset, incoming + count);
         return buffer_;
     }
 
+    // Calculate a cutoff timestamp
     const int64_t cutoff = ref_stamp_ns - static_cast<int64_t>(window_s_ * kSecToNs);
+    // If incoming points are null, erase old points only.
     buffer_.erase(
         std::remove_if(
             buffer_.begin(),
@@ -44,10 +49,12 @@ const std::vector<TimedPoint>& ScanBuffer::pushAndGet(
     );
 
     if (incoming && count > 0) {
-        if (count >= max_points_) {
+        if (count >= max_points_) {  // Incoming points over the max_points_
+            // erase all old points and add latest incoming points
             buffer_.assign(incoming + (count - max_points_), incoming + count);
         } else {
             if (buffer_.size() > max_points_ - count) {
+                // Incoming + existing points over the max_points_
                 const size_t overflow = buffer_.size() - (max_points_ - count);
                 buffer_.erase(
                     buffer_.begin(), buffer_.begin() + static_cast<std::ptrdiff_t>(overflow)
