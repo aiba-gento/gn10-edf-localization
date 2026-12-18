@@ -308,7 +308,7 @@ void MotionPrior::deskewToPoints(
             Mat3 R_current   = integrateGyroSO3(imu_buffer_, ref_stamp_ns, t_min);
             look_up_table[0] = R_current;
 
-            for (int i = 0; i < kDeskewLutBins; i++) {
+            for (int b = 1; b < kDeskewLutBins; b++) {
             }
         }
     }
