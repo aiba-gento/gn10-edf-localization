@@ -250,7 +250,7 @@ Pose6D MotionPrior::predict(int64_t target_stamp_ns, bool planar_3dof) const
 
     // Predict rotation
     const Mat3 dR = integrateGyroSO3(imu_buffer_, last_stamp_ns_, target_stamp_ns);
-    if (!config_.imu_yaw_only && !planar_3dof) {
+    if (!planar_3dof) {
         // SO(3)
         const Mat3 R_current   = rpyToMat(last_pose_.roll, last_pose_.pitch, last_pose_.yaw);
         const Mat3 R_predicted = matMul(R_current, dR);

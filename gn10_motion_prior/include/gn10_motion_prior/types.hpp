@@ -43,8 +43,6 @@ struct PriorConfig {
     bool use_constant_velocity{true};
     // Integrate IMU angular velocity for rotation & deskew
     bool use_imu_rotation{false};
-    // If true, integrate IMU wz only (ideal for 3DoF / vibrating legged robots)
-    bool imu_yaw_only{false};
     // Sliding pose history window for velocity estimation [s]
     float velocity_window_s{0.20f};
     // Minimum history span required before extrapolating [s]

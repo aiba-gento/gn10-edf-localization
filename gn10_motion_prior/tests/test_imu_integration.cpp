@@ -20,7 +20,6 @@ TEST(MotionPriorTest, ImuSo3CouplingAtHighRoll)
     PriorConfig config{};
     config.use_constant_velocity = false;
     config.use_imu_rotation      = true;
-    config.imu_yaw_only          = false;
     MotionPrior prior(config);
 
     const float init_roll = 42.0f * kDegToRad;
@@ -45,7 +44,6 @@ TEST(MotionPriorTest, ImuMidpointSecondOrderAccuracy)
     PriorConfig config{};
     config.use_constant_velocity = false;
     config.use_imu_rotation      = true;
-    config.imu_yaw_only          = false;
     MotionPrior prior(config);
 
     prior.update(0, Pose6D{});
@@ -60,32 +58,6 @@ TEST(MotionPriorTest, ImuMidpointSecondOrderAccuracy)
 
     const Pose6D predicted = prior.predict(100 * kMsToNs, false);
     EXPECT_NEAR(predicted.yaw, 0.05f, 1e-5f);
-}
-
-TEST(MotionPriorTest, ImuYawOnlyLeavesRollPitchUnchanged)
-{
-    PriorConfig config{};
-    config.use_constant_velocity = false;
-    config.use_imu_rotation      = true;
-    config.imu_yaw_only          = true;
-    MotionPrior prior(config);
-
-    const Pose6D init_pose{0.0f, 0.0f, 0.0f, 0.1f, -0.2f, 0.0f};
-    prior.update(0, init_pose);
-
-    for (int i = 0; i <= 10; ++i) {
-        ImuSample sample{};
-        sample.stamp_ns = i * 10 * kMsToNs;
-        sample.wx       = 1.0f;
-        sample.wy       = 1.0f;
-        sample.wz       = 1.0f;
-        prior.pushImu(sample);
-    }
-
-    const Pose6D predicted = prior.predict(100 * kMsToNs, false);
-    EXPECT_FLOAT_EQ(predicted.roll, init_pose.roll);
-    EXPECT_FLOAT_EQ(predicted.pitch, init_pose.pitch);
-    EXPECT_GT(predicted.yaw, 0.0f);
 }
 
 // IMU fallback
@@ -110,7 +82,6 @@ TEST(MotionPriorTest, ImuGapExceedingMaxDtIsSkipped)
     PriorConfig config{};
     config.use_constant_velocity = false;
     config.use_imu_rotation      = true;
-    config.imu_yaw_only          = false;
     MotionPrior prior(config);
 
     prior.update(0, Pose6D{});
@@ -128,7 +99,6 @@ TEST(MotionPriorTest, ImuBufferRespectsMaxSize)
     PriorConfig config{};
     config.use_constant_velocity = false;
     config.use_imu_rotation      = true;
-    config.imu_yaw_only          = false;
     config.imu_buffer_size       = 10;
     MotionPrior prior(config);
 
