@@ -8,6 +8,10 @@
 
 namespace gn10::motion_prior {
 
+/**
+ * @brief Time-windowed LiDAR point buffer (not thread-safe).
+ *
+ */
 class ScanBuffer
 {
 public:
@@ -23,6 +27,15 @@ public:
         return window_s_;
     }
 
+    /**
+     * @brief Push incoming points into the buffer and return the current windowed point cloud.
+     *
+     * @param incoming Pointer to incoming point array
+     * @param count Number of points in incoming
+     * @param ref_stamp_ns Reference timestamp for window cutoff [ns]
+     * @return const std::vector<TimedPoint>& Reference to the internal point buffer (valid until
+     * the next pushAndGet() or clear())
+     */
     const std::vector<TimedPoint>& pushAndGet(
         const TimedPoint* incoming, size_t count, int64_t ref_stamp_ns
     );
