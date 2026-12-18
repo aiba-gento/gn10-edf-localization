@@ -283,12 +283,19 @@ void MotionPrior::deskewToPoints(
     }
     const float span_s = static_cast<float>(t_max - t_min) * 1e-9f;
 
+    if (span_s < 1e-6f) {
+        for (size_t i = 0; i < count; i++) {
+            out_points[i] = {points[i].x, points[i].y, points[i].z};
+        }
+        return;
+    }
+
     float vx = 0.0f, vy = 0.0f, vz = 0.0f;
     bool do_rot = false;
-    {
+    {  // mutex lock
         std::lock_guard<std::mutex> lock(mutex_);
         // Cancel deskew points
-        if ((!config_.use_constant_velocity && !config_.use_imu_rotation) || span_s < 1e-6f) {
+        if ((!config_.use_constant_velocity && !config_.use_imu_rotation)) {
             for (size_t i = 0; i < count; i++) {
                 out_points[i] = {points[i].x, points[i].y, points[i].z};
             }
@@ -309,8 +316,35 @@ void MotionPrior::deskewToPoints(
             look_up_table[0] = R_current;
 
             for (int b = 1; b < kDeskewLutBins; b++) {
+                const int64_t tb0 = t_min + static_cast<int64_t>(std::llround((b - 1) * step_ns));
+                const int64_t tb1 = t_min + static_cast<int64_t>(std::llround(b * step_ns));
+                R_current         = matMul(R_current, integrateGyroSO3(imu_buffer_, tb0, tb1));
+                look_up_table[static_cast<size_t>(b)] = R_current;
             }
         }
+    }  // mutex unlocked
+
+    if (!do_rot) {
+        for (size_t i = 0; i < count; i++) {
+            const float dt_ref = static_cast<float>(points[i].stamp_ns - ref_stamp_ns) * 1e-9f;
+            out_points[i].x    = points[i].x + vx * dt_ref;
+            out_points[i].y    = points[i].y + vy * dt_ref;
+            out_points[i].z    = points[i].z + vz * dt_ref;
+        }
+        return;
+    }
+
+    const float inv_step_s = static_cast<float>(kDeskewLutBins - 1) / span_s;
+    for (size_t i = 0; i < count; i++) {
+        const TimedPoint& p = points[i];
+        const float dt_min  = static_cast<float>(p.stamp_ns - t_min) * 1e-9f;
+        const int b =
+            std::clamp(static_cast<int>(dt_min * inv_step_s + 0.5f), 0, kDeskewLutBins - 1);
+        const Mat3& R      = look_up_table[static_cast<size_t>(b)];
+        const float dt_ref = static_cast<float>(p.stamp_ns - ref_stamp_ns) * 1e-9f;
+        out_points[i].x    = R[0] * p.x + R[1] * p.y + R[2] * p.z + vx * dt_ref;
+        out_points[i].y    = R[3] * p.x + R[4] * p.y + R[5] * p.z + vy * dt_ref;
+        out_points[i].z    = R[6] * p.x + R[7] * p.y + R[8] * p.z + vz * dt_ref;
     }
 }
 
