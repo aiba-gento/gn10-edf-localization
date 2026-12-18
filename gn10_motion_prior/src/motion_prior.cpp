@@ -269,7 +269,7 @@ void MotionPrior::deskewToPoints(
     const TimedPoint* points, size_t count, int64_t ref_stamp_ns, Point3f* out_points
 ) const
 {
-    // Guard invaid input
+    // Guard invalid input
     if (!points || !out_points || count == 0) return;
 
     std::vector<Mat3> look_up_table;
