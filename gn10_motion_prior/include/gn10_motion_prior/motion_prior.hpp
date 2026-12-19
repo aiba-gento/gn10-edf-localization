@@ -40,6 +40,9 @@ public:
         const TimedPoint* points, size_t count, int64_t ref_stamp_ns, Point3f* out_points
     ) const;
 
+    void reset();
+    void resetPose(int64_t stamp_ns, const Pose6D& pose);
+
 private:
     struct PoseStamp {
         int64_t stamp_ns{0};

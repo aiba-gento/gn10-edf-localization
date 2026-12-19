@@ -349,4 +349,28 @@ void MotionPrior::deskewToPoints(
     }
 }
 
+void MotionPrior::reset()
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    imu_buffer_.clear();
+    pose_history_.clear();
+    last_pose_     = Pose6D{};
+    last_stamp_ns_ = 0;
+    has_pose_      = false;
+    vx_world_ = vy_world_ = vz_world_ = vyaw_ = 0.0f;
+    vx_local_ = vy_local_ = vz_local_ = 0.0f;
+}
+
+void MotionPrior::resetPose(int64_t stamp_ns, const Pose6D& pose)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    pose_history_.clear();
+    last_pose_     = pose;
+    last_stamp_ns_ = stamp_ns;
+    has_pose_      = true;
+    vx_world_ = vy_world_ = vz_world_ = vyaw_ = 0.0f;
+    vx_local_ = vy_local_ = vz_local_ = 0.0f;
+    pose_history_.push_back({stamp_ns, pose});
+}
+
 }  // namespace gn10::motion_prior
