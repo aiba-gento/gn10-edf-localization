@@ -66,6 +66,15 @@ __device__ void edt1d(
     float* __restrict__ envelope_bounds
 )
 {
+    // Build the lower envelope of parabolas.
+    int top             = 0;
+    parabola_indices[0] = 0;
+    envelope_bounds[0]  = -kInf;
+    envelope_bounds[1]  = kInf;
+
+    for (int pos = 0; i < length; pos++) {
+        /* code */
+    }
 }
 
 }  // namespace
