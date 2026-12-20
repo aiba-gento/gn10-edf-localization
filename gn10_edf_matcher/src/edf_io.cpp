@@ -30,6 +30,10 @@ bool computeVolumeSizeBytes(const EdfMetadata& header, std::size_t& out_total)
         !std::isfinite(header.max_dist) || header.max_dist <= 0.0f) {
         return false;
     }
+    if (!std::isfinite(header.min_x) || !std::isfinite(header.min_y) ||
+        !std::isfinite(header.min_z)) {
+        return false;
+    }
 
     const std::size_t sx = static_cast<std::size_t>(header.size_x);
     const std::size_t sy = static_cast<std::size_t>(header.size_y);
