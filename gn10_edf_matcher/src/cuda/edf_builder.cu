@@ -14,7 +14,8 @@ namespace gn10::edf_matcher {
 
 namespace {
 
-constexpr float kInf = 1e20f;  // No occupied points yet
+constexpr float kInf          = 1e20f;  // No occupied points yet
+constexpr float kInfThreshold = kInf * 0.5f;
 
 __global__ void fillInfKernel(float* __restrict__ grid, std::size_t num_elements)
 {
@@ -72,9 +73,73 @@ __device__ void edt1d(
     envelope_bounds[0]  = -kInf;
     envelope_bounds[1]  = kInf;
 
-    for (int pos = 0; pos < length; pos++) {
+    for (int pos = 1; pos < length; ++pos) {
         const float current_sq_distance = input_sq_distances[pos];
-        if (current_sq_distance >= kInf) continue;
+        if (current_sq_distance >= kInfThreshold) continue;
+
+        const float pos_f = static_cast<float>(pos);
+
+        while (true) {
+            const int top_pos       = parabola_indices[top];
+            const float top_sq_dist = input_sq_distances[top_pos];
+
+            // Discard the top parabola if it has infinite distance.
+            if (top_sq_dist >= kInfThreshold) {
+                if (top == 0) {
+                    parabola_indices[0] = pos;
+                    envelope_bounds[0]  = -kInf;
+                    envelope_bounds[1]  = kInf;
+                    break;
+                }
+                --top;
+                continue;
+            }
+
+            // Compute x-coordinate of the intersection between parabolas at pos and top_pos.
+            const float top_pos_f = static_cast<float>(top_pos);
+            const float intersect =
+                ((current_sq_distance + pos_f * pos_f) - (top_sq_dist + top_pos_f * top_pos_f)) /
+                (2.0f * (pos_f - top_pos_f));
+
+            if (intersect <= envelope_bounds[top]) {
+                // Previous parabola is completely hidden; pop it and re-check.
+                --top;
+                if (top < 0) {
+                    top                 = 0;
+                    parabola_indices[0] = pos;
+                    envelope_bounds[0]  = -kInf;
+                    envelope_bounds[1]  = kInf;
+                    break;
+                }
+            } else {
+                // Push the new parabola onto the envelope stack.
+                ++top;
+                parabola_indices[top]    = pos;
+                envelope_bounds[top]     = intersect;
+                envelope_bounds[top + 1] = kInf;
+                break;
+            }
+        }
+    }
+
+    // Sample the lower envelope to fill in output squared distances.
+    int envelope_idx = 0;
+    for (int pos = 0; pos < length; ++pos) {
+        const float pos_f = static_cast<float>(pos);
+        while (envelope_bounds[envelope_idx + 1] < pos_f) {
+            ++envelope_idx;
+        }
+
+        const int seed_pos       = parabola_indices[envelope_idx];
+        const float seed_sq_dist = input_sq_distances[seed_pos];
+        const std::size_t out_i  = static_cast<std::size_t>(pos) * output_stride;
+
+        if (seed_sq_dist >= kInfThreshold) {
+            output_sq_distances[out_i] = kInf;
+        } else {
+            const float diff           = pos_f - static_cast<float>(seed_pos);
+            output_sq_distances[out_i] = diff * diff + seed_sq_dist;
+        }
     }
 }
 
