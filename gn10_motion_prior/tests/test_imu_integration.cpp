@@ -7,10 +7,10 @@
 using namespace gn10::motion_prior;
 
 namespace {
-constexpr float kPi        = 3.14159265358979323846f;
-constexpr float kDegToRad  = kPi / 180.0f;
-constexpr int64_t kMsToNs  = 1'000'000LL;
-constexpr int64_t kSecToNs = 1'000'000'000LL;
+constexpr float kPi             = 3.14159265358979323846f;
+constexpr float kDegToRad       = kPi / 180.0f;
+constexpr std::int64_t kMsToNs  = 1'000'000LL;
+constexpr std::int64_t kSecToNs = 1'000'000'000LL;
 }  // namespace
 
 // IMU SO(3)

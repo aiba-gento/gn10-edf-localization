@@ -100,29 +100,31 @@ Mat3 expSO3(float vx, float vy, float vz)
  * @param t1_ns End timestamp [ns]
  * @return Mat3 Relative rotation matrix from t0_ns to t1_ns
  */
-Mat3 integrateGyroSO3(const std::deque<ImuSample>& imu_buffer, int64_t t0_ns, int64_t t1_ns)
+Mat3 integrateGyroSO3(
+    const std::deque<ImuSample>& imu_buffer, std::int64_t t0_ns, std::int64_t t1_ns
+)
 {
     Mat3 R = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f};
     if (imu_buffer.empty() || t0_ns == t1_ns) return R;
 
-    const bool forward       = (t1_ns > t0_ns);
-    const int64_t t_start_ns = forward ? t0_ns : t1_ns;
-    const int64_t t_end_ns   = forward ? t1_ns : t0_ns;
+    const bool forward            = (t1_ns > t0_ns);
+    const std::int64_t t_start_ns = forward ? t0_ns : t1_ns;
+    const std::int64_t t_end_ns   = forward ? t1_ns : t0_ns;
 
     auto iterator = std::lower_bound(
-        imu_buffer.begin(), imu_buffer.end(), t_start_ns, [](const ImuSample& s, int64_t t) {
+        imu_buffer.begin(), imu_buffer.end(), t_start_ns, [](const ImuSample& s, std::int64_t t) {
             return s.stamp_ns < t;
         }
     );
     if (iterator != imu_buffer.begin()) --iterator;
 
-    int64_t current_time = t_start_ns;
+    std::int64_t current_time = t_start_ns;
     while (iterator != imu_buffer.end() && current_time < t_end_ns) {
         auto next_iterator = iterator + 1;
         // End time of the interval to which the IMU sample is applied
-        int64_t seg_end = (next_iterator != imu_buffer.end())
-                              ? std::min(next_iterator->stamp_ns, t_end_ns)
-                              : t_end_ns;
+        std::int64_t seg_end = (next_iterator != imu_buffer.end())
+                                   ? std::min(next_iterator->stamp_ns, t_end_ns)
+                                   : t_end_ns;
 
         if (seg_end > current_time) {
             const float dt = static_cast<float>(seg_end - current_time) * 1e-9f;
@@ -164,7 +166,7 @@ void MotionPrior::pushImu(const ImuSample& sample)
     }
 }
 
-void MotionPrior::update(int64_t stamp_ns, const Pose6D& matched_pose)
+void MotionPrior::update(std::int64_t stamp_ns, const Pose6D& matched_pose)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (has_pose_) {
@@ -182,7 +184,7 @@ void MotionPrior::update(int64_t stamp_ns, const Pose6D& matched_pose)
     has_pose_      = true;
 
     pose_history_.push_back({stamp_ns, matched_pose});
-    const int64_t window_ns = static_cast<int64_t>(config_.velocity_window_s * 1e9f);
+    const std::int64_t window_ns = static_cast<std::int64_t>(config_.velocity_window_s * 1e9f);
     while (pose_history_.size() > 2 && (stamp_ns - pose_history_.front().stamp_ns) > window_ns) {
         pose_history_.pop_front();
     }
@@ -216,7 +218,7 @@ void MotionPrior::update(int64_t stamp_ns, const Pose6D& matched_pose)
     vz_local_     = Rt[6] * vx_world_ + Rt[7] * vy_world_ + Rt[8] * vz_world_;
 }
 
-Pose6D MotionPrior::predict(int64_t target_stamp_ns, bool planar_3dof) const
+Pose6D MotionPrior::predict(std::int64_t target_stamp_ns, bool planar_3dof) const
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!has_pose_) return Pose6D{};
@@ -266,7 +268,7 @@ Pose6D MotionPrior::predict(int64_t target_stamp_ns, bool planar_3dof) const
 }
 
 void MotionPrior::deskewToPoints(
-    const TimedPoint* points, size_t count, int64_t ref_stamp_ns, Point3f* out_points
+    const TimedPoint* points, std::size_t count, std::int64_t ref_stamp_ns, Point3f* out_points
 ) const
 {
     // Guard invalid input
@@ -274,10 +276,10 @@ void MotionPrior::deskewToPoints(
 
     std::vector<Mat3> look_up_table;
     // Search timestamp that start and end of the input points
-    int64_t t_min = points[0].stamp_ns;
-    int64_t t_max = points[0].stamp_ns;
-    for (size_t i = 0; i < count; i++) {
-        const int64_t t = points[i].stamp_ns;
+    std::int64_t t_min = points[0].stamp_ns;
+    std::int64_t t_max = points[0].stamp_ns;
+    for (std::size_t i = 0; i < count; i++) {
+        const std::int64_t t = points[i].stamp_ns;
         if (t < t_min) t_min = t;
         if (t > t_max) t_max = t;
     }
@@ -285,7 +287,7 @@ void MotionPrior::deskewToPoints(
 
     if ((!config_.use_constant_velocity && !config_.use_imu_rotation) || scan_duration_s < 1e-6f) {
         // Return raw points
-        for (size_t i = 0; i < count; i++) {
+        for (std::size_t i = 0; i < count; i++) {
             out_points[i] = {points[i].x, points[i].y, points[i].z};
         }
         return;
@@ -303,7 +305,7 @@ void MotionPrior::deskewToPoints(
 
         if (config_.use_imu_rotation && !imu_buffer_.empty()) {
             do_rot = true;
-            look_up_table.resize(static_cast<size_t>(kDeskewLutBins));
+            look_up_table.resize(static_cast<std::size_t>(kDeskewLutBins));
             const double step_ns =
                 static_cast<double>(t_max - t_min) / static_cast<double>(kDeskewLutBins - 1);
             Mat3 R_current   = integrateGyroSO3(imu_buffer_, ref_stamp_ns, t_min);
@@ -312,18 +314,20 @@ void MotionPrior::deskewToPoints(
             // Make a lookup table
             for (int bin = 1; bin < kDeskewLutBins; bin++) {
                 // Integration range [tb0, tb1]
-                const int64_t tb0 = t_min + static_cast<int64_t>(std::llround((bin - 1) * step_ns));
-                const int64_t tb1 = t_min + static_cast<int64_t>(std::llround(bin * step_ns));
+                const std::int64_t tb0 =
+                    t_min + static_cast<std::int64_t>(std::llround((bin - 1) * step_ns));
+                const std::int64_t tb1 =
+                    t_min + static_cast<std::int64_t>(std::llround(bin * step_ns));
                 // Calculate the R_current by multiplying the last position by a delta R
                 R_current = matMul(R_current, integrateGyroSO3(imu_buffer_, tb0, tb1));
-                look_up_table[static_cast<size_t>(bin)] = R_current;
+                look_up_table[static_cast<std::size_t>(bin)] = R_current;
             }
         }
     }  // mutex unlocked
 
     // Linear deskew only
     if (!do_rot) {
-        for (size_t i = 0; i < count; i++) {
+        for (std::size_t i = 0; i < count; i++) {
             const float dt_ref = static_cast<float>(points[i].stamp_ns - ref_stamp_ns) * 1e-9f;
             out_points[i].x    = points[i].x + vx * dt_ref;
             out_points[i].y    = points[i].y + vy * dt_ref;
@@ -334,14 +338,14 @@ void MotionPrior::deskewToPoints(
 
     const float bins_per_sec = static_cast<float>(kDeskewLutBins - 1) / scan_duration_s;
     // Deskew(Linear + Angular) all points by lookup table
-    for (size_t i = 0; i < count; i++) {
+    for (std::size_t i = 0; i < count; i++) {
         const TimedPoint& p = points[i];
         // Calculate nearest bin by timestamp each points
         const float dt_min = static_cast<float>(p.stamp_ns - t_min) * 1e-9f;
         const int bin      = std::clamp(
             static_cast<int>(dt_min * bins_per_sec + 0.5f) /* Rounding off */, 0, kDeskewLutBins - 1
         );
-        const Mat3& R      = look_up_table[static_cast<size_t>(bin)];
+        const Mat3& R      = look_up_table[static_cast<std::size_t>(bin)];
         const float dt_ref = static_cast<float>(p.stamp_ns - ref_stamp_ns) * 1e-9f;
         out_points[i].x    = R[0] * p.x + R[1] * p.y + R[2] * p.z + vx * dt_ref;
         out_points[i].y    = R[3] * p.x + R[4] * p.y + R[5] * p.z + vy * dt_ref;
@@ -361,7 +365,7 @@ void MotionPrior::reset()
     vx_local_ = vy_local_ = vz_local_ = 0.0f;
 }
 
-void MotionPrior::resetPose(int64_t stamp_ns, const Pose6D& pose)
+void MotionPrior::resetPose(std::int64_t stamp_ns, const Pose6D& pose)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     pose_history_.clear();

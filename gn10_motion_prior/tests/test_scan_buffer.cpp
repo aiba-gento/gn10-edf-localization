@@ -8,9 +8,9 @@
 using namespace gn10::motion_prior;
 
 namespace {
-constexpr int64_t kMsToNs = 1'000'000LL;
+constexpr std::int64_t kMsToNs = 1'000'000LL;
 
-TimedPoint makePoint(int64_t stamp_ns, float x)
+TimedPoint makePoint(std::int64_t stamp_ns, float x)
 {
     TimedPoint p{};
     p.x        = x;

@@ -25,7 +25,7 @@ public:
      * @param stamp_ns Matched timestamp [ns]
      * @param matched_pose Matched pose
      */
-    void update(int64_t stamp_ns, const Pose6D& matched_pose);
+    void update(std::int64_t stamp_ns, const Pose6D& matched_pose);
 
     /**
      * @brief Predict a pose at target time
@@ -34,18 +34,18 @@ public:
      * @param planar_3dof Is planar prediction
      * @return Pose6D Predicted pose
      */
-    Pose6D predict(int64_t target_stamp_ns, bool planar_3dof = false) const;
+    Pose6D predict(std::int64_t target_stamp_ns, bool planar_3dof = false) const;
 
     void deskewToPoints(
-        const TimedPoint* points, size_t count, int64_t ref_stamp_ns, Point3f* out_points
+        const TimedPoint* points, std::size_t count, std::int64_t ref_stamp_ns, Point3f* out_points
     ) const;
 
     void reset();
-    void resetPose(int64_t stamp_ns, const Pose6D& pose);
+    void resetPose(std::int64_t stamp_ns, const Pose6D& pose);
 
 private:
     struct PoseStamp {
-        int64_t stamp_ns{0};
+        std::int64_t stamp_ns{0};
         Pose6D pose{};
     };
 
@@ -55,7 +55,7 @@ private:
     std::deque<ImuSample> imu_buffer_;    // Sampled IMU buffer
     std::deque<PoseStamp> pose_history_;  // History of matched pose buffer
     Pose6D last_pose_{};
-    int64_t last_stamp_ns_{0};
+    std::int64_t last_stamp_ns_{0};
     bool has_pose_{false};
 
     // World coordinate velocity

@@ -15,7 +15,7 @@ struct TimedPoint {
     float x{0.0f};
     float y{0.0f};
     float z{0.0f};
-    int64_t stamp_ns{0};
+    std::int64_t stamp_ns{0};
 };
 
 struct Pose6D {
@@ -28,7 +28,7 @@ struct Pose6D {
 };
 
 struct ImuSample {
-    int64_t stamp_ns{0};
+    std::int64_t stamp_ns{0};
     // Angular velocity [rad/s] in robot base frame
     float wx{0.0f};
     float wy{0.0f};
@@ -50,7 +50,7 @@ struct PriorConfig {
     // Reset velocity history after large pose jump (e.g. fallback)
     float jump_reset_distance_m{0.20f};
     // Max retained IMU samples
-    size_t imu_buffer_size{2048};
+    std::size_t imu_buffer_size{2048};
 };
 
 }  // namespace gn10::motion_prior

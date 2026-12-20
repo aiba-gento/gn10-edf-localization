@@ -9,7 +9,7 @@ constexpr double kSecToNs    = 1e9;
 
 namespace gn10::motion_prior {
 
-ScanBuffer::ScanBuffer(double window_s, size_t max_points)
+ScanBuffer::ScanBuffer(double window_s, std::size_t max_points)
     : window_s_(window_s), max_points_(max_points)
 {
 }
@@ -20,7 +20,7 @@ void ScanBuffer::clear()
 }
 
 const std::vector<TimedPoint>& ScanBuffer::pushAndGet(
-    const TimedPoint* incoming, size_t count, int64_t ref_stamp_ns
+    const TimedPoint* incoming, std::size_t count, std::int64_t ref_stamp_ns
 )
 {
     // No window mode (window_s_ approx. equal 0)
@@ -31,13 +31,13 @@ const std::vector<TimedPoint>& ScanBuffer::pushAndGet(
             return buffer_;
         }
         // Keep only the latest max_points_ points
-        const size_t offset = (count > max_points_) ? (count - max_points_) : 0;
+        const std::size_t offset = (count > max_points_) ? (count - max_points_) : 0;
         buffer_.assign(incoming + offset, incoming + count);
         return buffer_;
     }
 
     // Calculate a cutoff timestamp
-    const int64_t cutoff = ref_stamp_ns - static_cast<int64_t>(window_s_ * kSecToNs);
+    const std::int64_t cutoff = ref_stamp_ns - static_cast<std::int64_t>(window_s_ * kSecToNs);
     // If incoming points are null, erase old points only.
     buffer_.erase(
         std::remove_if(
@@ -55,7 +55,7 @@ const std::vector<TimedPoint>& ScanBuffer::pushAndGet(
         } else {
             if (buffer_.size() > max_points_ - count) {
                 // Incoming + existing points over the max_points_
-                const size_t overflow = buffer_.size() - (max_points_ - count);
+                const std::size_t overflow = buffer_.size() - (max_points_ - count);
                 buffer_.erase(
                     buffer_.begin(), buffer_.begin() + static_cast<std::ptrdiff_t>(overflow)
                 );

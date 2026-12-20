@@ -9,10 +9,10 @@
 using namespace gn10::motion_prior;
 
 namespace {
-constexpr float kPi       = 3.14159265358979323846f;
-constexpr int64_t kMsToNs = 1'000'000LL;
+constexpr float kPi            = 3.14159265358979323846f;
+constexpr std::int64_t kMsToNs = 1'000'000LL;
 
-TimedPoint makePoint(int64_t stamp_ns, float x, float y, float z)
+TimedPoint makePoint(std::int64_t stamp_ns, float x, float y, float z)
 {
     TimedPoint p{};
     p.x        = x;
