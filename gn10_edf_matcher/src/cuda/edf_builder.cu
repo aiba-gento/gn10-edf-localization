@@ -72,8 +72,9 @@ __device__ void edt1d(
     envelope_bounds[0]  = -kInf;
     envelope_bounds[1]  = kInf;
 
-    for (int pos = 0; i < length; pos++) {
-        /* code */
+    for (int pos = 0; pos < length; pos++) {
+        const float current_sq_distance = input_sq_distances[pos];
+        if (current_sq_distance >= kInf) continue;
     }
 }
 
