@@ -20,12 +20,12 @@ struct Pose6D {
     float yaw{0.0f};
 };
 
-enum class DofMode : uint8_t {
+enum class DofMode : std::uint8_t {
     Mode3DoF = 0,
     Mode6DoF = 1,
 };
 
-enum class Status : uint8_t {
+enum class Status : std::uint8_t {
     Ok           = 0,
     InvalidMap   = 1,
     EmptyCloud   = 2,
@@ -36,9 +36,9 @@ enum class Status : uint8_t {
 #pragma pack(push, 1)
 struct EdfMetadata {
     float resolution{0.05f};
-    int32_t size_x{0};
-    int32_t size_y{0};
-    int32_t size_z{0};
+    std::int32_t size_x{0};
+    std::int32_t size_y{0};
+    std::int32_t size_z{0};
     float min_x{0.0f};
     float min_y{0.0f};
     float min_z{0.0f};
@@ -59,7 +59,7 @@ struct PreprocessConfig {
     float self_filter_z_max_m{1.50f};
     // <= 0 => auto-match EDF resolution [m]
     float voxel_size_m{0.0f};
-    size_t max_points{200000};
+    std::size_t max_points{200000};
 };
 
 struct TrackConfig {
@@ -69,7 +69,7 @@ struct TrackConfig {
     // Post-Level-0 Fine Inlier Gating (Trimmed-EDF, Clipped L1)
     bool fine_inlier_gating{true};
     // Cap Coarse points for Jetson real-time budget
-    size_t coarse_max_points{4000};
+    std::size_t coarse_max_points{4000};
 };
 
 struct MatcherConfig {
@@ -83,8 +83,8 @@ struct MatchResult {
     float cost{1e9f};
     float inlier_ratio{0.0f};
     bool fallback_triggered{false};
-    size_t input_points{0};
-    size_t used_points{0};
+    std::size_t input_points{0};
+    std::size_t used_points{0};
     double preprocess_ms{0.0};
     double match_ms{0.0};
     double total_ms{0.0};
@@ -105,7 +105,7 @@ struct SearchBounds {
     float z_step_m{0.5f};
     float step_xy_m{2.0f};
     float step_yaw_rad{0.15f};
-    size_t top_k{8};
+    std::size_t top_k{8};
 };
 
 struct GlobalSearchResult {
@@ -116,7 +116,7 @@ struct GlobalSearchResult {
     double coarse_ms{0.0};
     double refine_ms{0.0};
     double total_ms{0.0};
-    size_t total_candidates{0};
+    std::size_t total_candidates{0};
 
     explicit operator bool() const
     {
