@@ -25,8 +25,8 @@ __global__ void fillInfKernel(float* __restrict__ grid, std::size_t num_elements
 }
 
 __global__ void splatPointsKernel(
-    const Point3f* __restrict__ pts,
-    int num_pts,
+    const Point3f* __restrict__ points,
+    int num_points,
     float min_x,
     float min_y,
     float min_z,
@@ -39,8 +39,8 @@ __global__ void splatPointsKernel(
 {
     // Global thread ID
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= num_pts) return;
-    const Point3f p = pts[i];
+    if (i >= num_points) return;
+    const Point3f p = points[i];
 
     // Convert world coordinates to grid index.
     const int ix = static_cast<int>(floorf((p.x - min_x) * inv_resolution));
@@ -50,20 +50,31 @@ __global__ void splatPointsKernel(
     // Check if grid index is within bounds.
     if (ix >= 0 && ix < nx && iy >= 0 && iy < ny && iz >= 0 && iz < nz) {
         // Convert 3D index to linear array index.
-        const size_t idx = static_cast<size_t>(ix) + static_cast<size_t>(iy) * nx +
-                           static_cast<size_t>(iz) * nx * ny;
+        const std::size_t idx = static_cast<std::size_t>(ix) + static_cast<std::size_t>(iy) * nx +
+                                static_cast<std::size_t>(iz) * nx * ny;
         // Mark cell as occupied.
         grid[idx] = 0.0f;
     }
+}
+
+__device__ void edt1d(
+    const float* __restrict__ input_sq_distances,
+    float* __restrict__ output_sq_distances,
+    int length,
+    std::size_t output_stride,
+    int* __restrict__ parabola_indices,
+    float* __restrict__ envelope_bounds
+)
+{
 }
 
 }  // namespace
 
 bool buildEdf(
     const Point3f* map_points,
-    size_t count,
+    std::size_t num_points,
     const EdfBuildConfig& config,
-    const std::string& out_path
+    const std::string& output_path
 )
 {
 }

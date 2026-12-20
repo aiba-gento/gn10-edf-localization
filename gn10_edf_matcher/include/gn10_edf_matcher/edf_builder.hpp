@@ -13,9 +13,9 @@ namespace gn10::edf_matcher {
  */
 bool buildEdf(
     const Point3f* map_points,
-    size_t count,
+    std::size_t num_points,
     const EdfBuildConfig& config,
-    const std::string& out_path
+    const std::string& output_path
 );
 
 }  // namespace gn10::edf_matcher
