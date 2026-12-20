@@ -48,7 +48,7 @@ struct EdfMetadata {
 static_assert(sizeof(EdfMetadata) == 32, "EdfMetadata must be exactly 32 bytes for .esdf8 format");
 
 struct PreprocessConfig {
-    float max_range{25.0f};
+    float max_range_m{25.0f};
     // Filter sensor-frame (0,0,0) non-returns [m]
     float sensor_min_range_m{0.15f};
     // 2D cylinder self-filter radius [m]
