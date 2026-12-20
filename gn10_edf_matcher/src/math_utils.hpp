@@ -4,7 +4,7 @@
 
 namespace gn10::edf_matcher {
 
-float normalizeAngle(float angle)
+inline float normalizeAngle(float angle)
 {
     if (!std::isfinite(angle)) return 0.0f;
     constexpr float kTwoPi = 6.28318530717958647692f;
