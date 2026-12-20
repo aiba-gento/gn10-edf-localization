@@ -10,7 +10,7 @@ namespace gn10::edf_matcher {
 
 struct EdfUint8Volume {
     EdfMetadata header{};
-    std::vector<uint8_t> data;
+    std::vector<std::uint8_t> data;
 
     bool empty() const
     {
