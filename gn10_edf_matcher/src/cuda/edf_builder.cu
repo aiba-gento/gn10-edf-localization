@@ -231,6 +231,45 @@ bool buildEdf(
     const std::string& output_path
 )
 {
+    if (!map_points || num_points == 0 || config.resolution_m <= 1e-4f ||
+        config.max_dist_m <= 1e-4f) {
+        return false;
+    }
+
+    // Initialize inverted AABB bounds so the first point always overwrites them.
+    float min_x = std::numeric_limits<float>::max();
+    float min_y = min_x;
+    float min_z = min_x;
+    float max_x = -min_x;
+    float max_y = -min_x;
+    float max_z = -min_x;
+
+    for (std::size_t i = 0; i < num_points; ++i) {
+        const Point3f& point = map_points[i];
+        if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) {
+            continue;
+        }
+        min_x = std::min(min_x, point.x);
+        max_x = std::max(max_x, point.x);
+        min_y = std::min(min_y, point.y);
+        max_y = std::max(max_y, point.y);
+        min_z = std::min(min_z, point.z);
+        max_z = std::max(max_z, point.z);
+    }
+    if (min_x > max_x || min_y > max_y || min_z > max_z) return false;
+
+    min_x -= config.padding_m;
+    min_y -= config.padding_m;
+    min_z -= config.padding_m;
+    max_x += config.padding_m;
+    max_y += config.padding_m;
+    max_z += config.padding_m;
+
+    // Add 1 to include both min and max boundary voxels.
+    const int size_x = static_cast<int>(std::ceil((max_x - min_x) / config.resolution_m)) + 1;
+    const int size_y = static_cast<int>(std::ceil((max_y - min_y) / config.resolution_m)) + 1;
+    const int size_z = static_cast<int>(std::ceil((max_z - min_z) / config.resolution_m)) + 1;
+    const std::size_t total_voxels = static_cast<std::size_t>(size_x) * size_y * size_z;
 }
 
 }  // namespace gn10::edf_matcher
