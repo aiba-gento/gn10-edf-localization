@@ -32,5 +32,3 @@ target_compile_options(matcher PRIVATE
   $<$<COMPILE_LANGUAGE:CXX>:-O3 -Wall -Wextra -Wpedantic>
   $<$<COMPILE_LANGUAGE:CUDA>:-O3 --use_fast_math -Xcompiler=-Wno-pedantic>
 )
-
-ament_package()
