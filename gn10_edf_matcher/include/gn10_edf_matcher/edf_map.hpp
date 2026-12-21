@@ -17,6 +17,11 @@ public:
     EdfMap();
     ~EdfMap();
 
+    EdfMap(const EdfMap&)            = delete;
+    EdfMap& operator=(const EdfMap&) = delete;
+    EdfMap(EdfMap&&) noexcept;
+    EdfMap& operator=(EdfMap&&) noexcept;
+
 private:
     friend class EdfMatcher;  // For cudaTextureObject_t via impl_
     struct Impl;
