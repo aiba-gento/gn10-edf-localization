@@ -1,14 +1,17 @@
+#include "gn10_edf_matcher/edf_builder.hpp"
+
 #include <cuda_runtime.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <limits>
 #include <vector>
 
+#include "cuda/cuda_buffer.hpp"
 #include "edf_io.hpp"
-#include "gn10_edf_matcher/edf_builder.hpp"
 
 namespace gn10::edf_matcher {
 
@@ -31,10 +34,10 @@ struct AxisSliceLayout {
 
 __global__ void fillInfKernel(float* __restrict__ grid, std::size_t num_elements)
 {
-    // Global thread ID (Avoid overflow)
-    const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    // Filter out writes that fall outside the range of the final surplus thread.
-    if (i < num_elements) grid[i] = kInf;
+    const std::size_t index = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (index < num_elements) {
+        grid[index] = kInf;
+    }
 }
 
 __global__ void splatPointsKernel(
@@ -44,29 +47,28 @@ __global__ void splatPointsKernel(
     float min_y,
     float min_z,
     float inv_resolution,
-    int nx,
-    int ny,
-    int nz,
+    int size_x,
+    int size_y,
+    int size_z,
     float* __restrict__ grid
 )
 {
-    // Global thread ID
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= num_points) return;
-    const Point3f p = points[i];
+    const int point_index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (point_index >= num_points) return;
 
-    // Convert world coordinates to grid index.
-    const int ix = static_cast<int>(floorf((p.x - min_x) * inv_resolution));
-    const int iy = static_cast<int>(floorf((p.y - min_y) * inv_resolution));
-    const int iz = static_cast<int>(floorf((p.z - min_z) * inv_resolution));
+    const Point3f point = points[point_index];
+    const int voxel_x   = static_cast<int>(floorf((point.x - min_x) * inv_resolution));
+    const int voxel_y   = static_cast<int>(floorf((point.y - min_y) * inv_resolution));
+    const int voxel_z   = static_cast<int>(floorf((point.z - min_z) * inv_resolution));
 
-    // Check if grid index is within bounds.
-    if (ix >= 0 && ix < nx && iy >= 0 && iy < ny && iz >= 0 && iz < nz) {
-        // Convert 3D index to linear array index.
-        const std::size_t idx = static_cast<std::size_t>(ix) + static_cast<std::size_t>(iy) * nx +
-                                static_cast<std::size_t>(iz) * nx * ny;
-        // Mark cell as occupied.
-        grid[idx] = 0.0f;
+    if (voxel_x >= 0 && voxel_x < size_x &&
+        voxel_y >= 0 && voxel_y < size_y &&
+        voxel_z >= 0 && voxel_z < size_z) {
+        const std::size_t linear_index =
+            static_cast<std::size_t>(voxel_x) +
+            static_cast<std::size_t>(voxel_y) * size_x +
+            static_cast<std::size_t>(voxel_z) * size_x * size_y;
+        grid[linear_index] = 0.0f;
     }
 }
 
@@ -141,8 +143,7 @@ __device__ void edt1d(
     int envelope_index = 0;
     for (int pos = 0; pos < length; ++pos) {
         const float pos_f = static_cast<float>(pos);
-        while (envelope_bounds[static_cast<std::size_t>(envelope_index + 1) * workspace_stride] <
-               pos_f) {
+        while (envelope_bounds[static_cast<std::size_t>(envelope_index + 1) * workspace_stride] < pos_f) {
             ++envelope_index;
         }
 
@@ -177,10 +178,11 @@ __global__ void edtBatchKernel(
     const int line_index = line_offset + batch_index;
     if (line_index >= layout.total_lines) return;
 
-    const int inner_index         = line_index % layout.inner_line_count;
-    const int outer_index         = line_index / layout.inner_line_count;
-    const std::size_t base_offset = static_cast<std::size_t>(inner_index) * layout.inner_stride +
-                                    static_cast<std::size_t>(outer_index) * layout.outer_stride;
+    const int inner_index = line_index % layout.inner_line_count;
+    const int outer_index = line_index / layout.inner_line_count;
+    const std::size_t base_offset =
+        static_cast<std::size_t>(inner_index) * layout.inner_stride +
+        static_cast<std::size_t>(outer_index) * layout.outer_stride;
 
     const std::size_t workspace_stride = static_cast<std::size_t>(batch_lines);
     float* line_origin                 = grid + base_offset;
@@ -214,11 +216,12 @@ __global__ void quantizeSliceKernel(
     const std::size_t index = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (index < count) {
         const float sq_voxel_dist = grid[offset + index];
-        const float distance_m    = (sq_voxel_dist >= kInfThreshold)
-                                        ? max_dist_m
-                                        : fminf(sqrtf(sq_voxel_dist) * resolution_m, max_dist_m);
-        const float normalized    = fmaxf(0.0f, fminf(1.0f, distance_m / max_dist_m));
-        out_quantized[index]      = static_cast<std::uint8_t>(rintf(normalized * 255.0f));
+        const float distance_m =
+            (sq_voxel_dist >= kInfThreshold)
+                ? max_dist_m
+                : fminf(sqrtf(sq_voxel_dist) * resolution_m, max_dist_m);
+        const float normalized = fmaxf(0.0f, fminf(1.0f, distance_m / max_dist_m));
+        out_quantized[index]   = static_cast<std::uint8_t>(rintf(normalized * 255.0f));
     }
 }
 
@@ -231,8 +234,8 @@ bool buildEdf(
     const std::string& output_path
 )
 {
-    if (!map_points || num_points == 0 || config.resolution_m <= 1e-4f ||
-        config.max_dist_m <= 1e-4f) {
+    if (!map_points || num_points == 0 ||
+        config.resolution_m <= 1e-4f || config.max_dist_m <= 1e-4f) {
         return false;
     }
 
@@ -256,7 +259,7 @@ bool buildEdf(
         min_z = std::min(min_z, point.z);
         max_z = std::max(max_z, point.z);
     }
-    if (min_x > max_x || min_y > max_y || min_z > max_z) return false;
+    if (min_x > max_x) return false;
 
     min_x -= config.padding_m;
     min_y -= config.padding_m;
@@ -271,104 +274,100 @@ bool buildEdf(
     const int size_z = static_cast<int>(std::ceil((max_z - min_z) / config.resolution_m)) + 1;
     const std::size_t total_voxels = static_cast<std::size_t>(size_x) * size_y * size_z;
 
-    float* device_grid     = nullptr;
-    Point3f* device_points = nullptr;
-
-    if (cudaMalloc(&device_grid, total_voxels * sizeof(float)) != cudaSuccess) {
+    DeviceBuffer<float> device_grid;
+    if (!device_grid.allocate(total_voxels)) {
         std::cerr << "[buildEdf] OOM allocating grid: "
                   << (total_voxels * sizeof(float) / (1024.0 * 1024.0)) << " MiB\n";
         return false;
     }
 
-    if (cudaMalloc(&device_points, num_points * sizeof(Point3f)) != cudaSuccess) {
-        std::cerr << "[buildEdf] OOM allocating points: "
-                  << (num_points * sizeof(Point3f) / (1024.0 * 1024.0)) << " MiB\n";
-        cudaFree(device_grid);
-        return false;
+    {
+        DeviceBuffer<Point3f> device_points;
+        if (!device_points.allocate(num_points)) {
+            std::cerr << "[buildEdf] OOM allocating points: "
+                      << (num_points * sizeof(Point3f) / (1024.0 * 1024.0)) << " MiB\n";
+            return false;
+        }
+        if (cudaMemcpy(
+                device_points.data(), map_points, num_points * sizeof(Point3f), cudaMemcpyHostToDevice
+            ) != cudaSuccess) {
+            std::cerr << "[buildEdf] cudaMemcpy H2D failed\n";
+            return false;
+        }
+
+        const auto fill_blocks =
+            static_cast<unsigned int>((total_voxels + kThreadsPerBlock - 1) / kThreadsPerBlock);
+        const auto splat_blocks =
+            static_cast<unsigned int>((num_points + kThreadsPerBlock - 1) / kThreadsPerBlock);
+
+        fillInfKernel<<<fill_blocks, kThreadsPerBlock>>>(device_grid.data(), total_voxels);
+        splatPointsKernel<<<splat_blocks, kThreadsPerBlock>>>(
+            device_points.data(),
+            static_cast<int>(num_points),
+            min_x,
+            min_y,
+            min_z,
+            1.0f / config.resolution_m,
+            size_x,
+            size_y,
+            size_z,
+            device_grid.data()
+        );
+        if (cudaDeviceSynchronize() != cudaSuccess) {
+            std::cerr << "[buildEdf] fill/splat kernel failed\n";
+            return false;
+        }
     }
 
-    if (cudaMemcpy(
-            device_points, map_points, num_points * sizeof(Point3f), cudaMemcpyHostToDevice
-        ) != cudaSuccess) {
-        std::cerr << "[buildEdf] cudaMemcpy H2D failed\n";
-        cudaFree(device_points);
-        cudaFree(device_grid);
-        return false;
-    }
-
-    const auto fill_blocks =
-        static_cast<unsigned int>((total_voxels + kThreadsPerBlock - 1) / kThreadsPerBlock);
-    const auto splat_blocks =
-        static_cast<unsigned int>((num_points + kThreadsPerBlock - 1) / kThreadsPerBlock);
-
-    fillInfKernel<<<fill_blocks, kThreadsPerBlock>>>(device_grid, total_voxels);
-    splatPointsKernel<<<splat_blocks, kThreadsPerBlock>>>(
-        device_points,
-        static_cast<int>(num_points),
-        min_x,
-        min_y,
-        min_z,
-        1.0f / config.resolution_m,
-        size_x,
-        size_y,
-        size_z,
-        device_grid
-    );
-    cudaFree(device_points);
-
-    // Fixed workspace for batched in-place 1D EDT (keeps total build VRAM ~4 B/voxel).
+    // Fixed 96 MiB workspace for batched in-place 1D EDT (keeps total build VRAM ~4 B/voxel).
     const int max_axis_length = std::max({size_x, size_y, size_z});
     const std::size_t bytes_per_line =
         static_cast<std::size_t>(max_axis_length) * (sizeof(int) + 2 * sizeof(float)) +
         sizeof(float);
     const int batch_lines = std::max(256, static_cast<int>(kWorkspaceBytes / bytes_per_line));
 
-    int* device_parabola_indices   = nullptr;
-    float* device_envelope_bounds  = nullptr;
-    float* device_line_copy_buffer = nullptr;
-    cudaMalloc(
-        &device_parabola_indices,
-        static_cast<std::size_t>(batch_lines) * max_axis_length * sizeof(int)
-    );
-    cudaMalloc(
-        &device_envelope_bounds,
-        static_cast<std::size_t>(batch_lines) * (max_axis_length + 1) * sizeof(float)
-    );
-    cudaMalloc(
-        &device_line_copy_buffer,
-        static_cast<std::size_t>(batch_lines) * max_axis_length * sizeof(float)
-    );
+    {
+        DeviceBuffer<int> device_parabola_indices;
+        DeviceBuffer<float> device_envelope_bounds;
+        DeviceBuffer<float> device_line_copy_buffer;
+        if (!device_parabola_indices.allocate(static_cast<std::size_t>(batch_lines) * max_axis_length) ||
+            !device_envelope_bounds.allocate(static_cast<std::size_t>(batch_lines) * (max_axis_length + 1)) ||
+            !device_line_copy_buffer.allocate(static_cast<std::size_t>(batch_lines) * max_axis_length)) {
+            std::cerr << "[buildEdf] OOM allocating 96 MiB EDT workspace\n";
+            return false;
+        }
 
-    const std::size_t stride_x = 1;
-    const std::size_t stride_y = static_cast<std::size_t>(size_x);
-    const std::size_t stride_z = static_cast<std::size_t>(size_x) * size_y;
+        const std::size_t stride_x = 1;
+        const std::size_t stride_y = static_cast<std::size_t>(size_x);
+        const std::size_t stride_z = static_cast<std::size_t>(size_x) * size_y;
 
-    const AxisSliceLayout axis_layouts[3] = {
-        {size_x, size_y, size_y * size_z, stride_x, stride_y, stride_z}, // X-axis
-        {size_y, size_x, size_x * size_z, stride_y, stride_x, stride_z}, // Y-axis
-        {size_z, size_x, size_x * size_y, stride_z, stride_x, stride_y}, // Z-axis
-    };
+        const AxisSliceLayout axis_layouts[3] = {
+            {size_x, size_y, size_y * size_z, stride_x, stride_y, stride_z},  // X-axis
+            {size_y, size_x, size_x * size_z, stride_y, stride_x, stride_z},  // Y-axis
+            {size_z, size_x, size_x * size_y, stride_z, stride_x, stride_y},  // Z-axis
+        };
 
-    for (const AxisSliceLayout& layout : axis_layouts) {
-        for (int line_offset = 0; line_offset < layout.total_lines; line_offset += batch_lines) {
-            const int active_lines = std::min(batch_lines, layout.total_lines - line_offset);
-            const auto batch_blocks =
-                static_cast<unsigned int>((active_lines + kThreadsPerBlock - 1) / kThreadsPerBlock);
-            edtBatchKernel<<<batch_blocks, kThreadsPerBlock>>>(
-                device_grid,
-                layout,
-                line_offset,
-                active_lines,
-                device_parabola_indices,
-                device_envelope_bounds,
-                device_line_copy_buffer
-            );
+        for (const AxisSliceLayout& layout : axis_layouts) {
+            for (int line_offset = 0; line_offset < layout.total_lines; line_offset += batch_lines) {
+                const int active_lines = std::min(batch_lines, layout.total_lines - line_offset);
+                const auto batch_blocks =
+                    static_cast<unsigned int>((active_lines + kThreadsPerBlock - 1) / kThreadsPerBlock);
+                edtBatchKernel<<<batch_blocks, kThreadsPerBlock>>>(
+                    device_grid.data(),
+                    layout,
+                    line_offset,
+                    active_lines,
+                    device_parabola_indices.data(),
+                    device_envelope_bounds.data(),
+                    device_line_copy_buffer.data()
+                );
+            }
+        }
+        if (cudaDeviceSynchronize() != cudaSuccess) {
+            std::cerr << "[buildEdf] edtBatchKernel failed\n";
+            return false;
         }
     }
-    cudaDeviceSynchronize();
-    cudaFree(device_parabola_indices);
-    cudaFree(device_envelope_bounds);
-    cudaFree(device_line_copy_buffer);
 
     EdfUint8Volume volume;
     volume.header = EdfMetadata{
@@ -376,26 +375,35 @@ bool buildEdf(
     };
     volume.data.resize(total_voxels);
 
-    std::uint8_t* device_quantized_chunk = nullptr;
-    cudaMalloc(&device_quantized_chunk, std::min(total_voxels, kQuantizeChunkLen));
+    DeviceBuffer<std::uint8_t> device_quantized_chunk;
+    if (!device_quantized_chunk.allocate(std::min(total_voxels, kQuantizeChunkLen))) {
+        std::cerr << "[buildEdf] OOM allocating quantization chunk\n";
+        return false;
+    }
     for (std::size_t offset = 0; offset < total_voxels; offset += kQuantizeChunkLen) {
         const std::size_t chunk_size = std::min(kQuantizeChunkLen, total_voxels - offset);
         const auto chunk_blocks =
             static_cast<unsigned int>((chunk_size + kThreadsPerBlock - 1) / kThreadsPerBlock);
         quantizeSliceKernel<<<chunk_blocks, kThreadsPerBlock>>>(
-            device_grid,
+            device_grid.data(),
             offset,
             chunk_size,
             config.resolution_m,
             config.max_dist_m,
-            device_quantized_chunk
+            device_quantized_chunk.data()
         );
-        cudaMemcpy(
-            volume.data.data() + offset, device_quantized_chunk, chunk_size, cudaMemcpyDeviceToHost
-        );
+        if (cudaMemcpy(
+                volume.data.data() + offset,
+                device_quantized_chunk.data(),
+                chunk_size,
+                cudaMemcpyDeviceToHost
+            ) != cudaSuccess) {
+            std::cerr << "[buildEdf] cudaMemcpy D2H failed\n";
+            return false;
+        }
     }
-    cudaFree(device_quantized_chunk);
-    cudaFree(device_grid);
+    device_quantized_chunk.release();
+    device_grid.release();
 
     return saveEdfUint8Binary(output_path, volume);
 }
