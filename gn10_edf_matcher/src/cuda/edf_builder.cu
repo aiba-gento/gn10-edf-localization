@@ -14,8 +14,20 @@ namespace gn10::edf_matcher {
 
 namespace {
 
-constexpr float kInf          = 1e20f;  // No occupied points yet
-constexpr float kInfThreshold = kInf * 0.5f;
+constexpr float kInf                    = 1e20f;  // No occupied points yet
+constexpr float kInfThreshold           = kInf * 0.5f;
+constexpr int kThreadsPerBlock          = 256;
+constexpr std::size_t kWorkspaceBytes   = 96ULL * 1024ULL * 1024ULL;  // 96MB
+constexpr std::size_t kQuantizeChunkLen = 16ULL * 1024ULL * 1024ULL;
+
+struct AxisSliceLayout {
+    int line_length;
+    int inner_line_count;
+    int total_lines;
+    std::size_t element_stride;
+    std::size_t inner_stride;
+    std::size_t outer_stride;
+};
 
 __global__ void fillInfKernel(float* __restrict__ grid, std::size_t num_elements)
 {
@@ -63,32 +75,35 @@ __device__ void edt1d(
     float* __restrict__ output_sq_distances,
     int length,
     std::size_t output_stride,
+    std::size_t workspace_stride,
     int* __restrict__ parabola_indices,
     float* __restrict__ envelope_bounds
 )
 {
     // Build the lower envelope of parabolas.
-    int top             = 0;
-    parabola_indices[0] = 0;
-    envelope_bounds[0]  = -kInf;
-    envelope_bounds[1]  = kInf;
+    int top                           = 0;
+    parabola_indices[0]               = 0;
+    envelope_bounds[0]                = -kInf;
+    envelope_bounds[workspace_stride] = kInf;
 
     for (int pos = 1; pos < length; ++pos) {
-        const float current_sq_distance = input_sq_distances[pos];
+        const float current_sq_distance =
+            input_sq_distances[static_cast<std::size_t>(pos) * workspace_stride];
         if (current_sq_distance >= kInfThreshold) continue;
 
         const float pos_f = static_cast<float>(pos);
 
         while (true) {
-            const int top_pos       = parabola_indices[top];
-            const float top_sq_dist = input_sq_distances[top_pos];
+            const int top_pos = parabola_indices[static_cast<std::size_t>(top) * workspace_stride];
+            const float top_sq_dist =
+                input_sq_distances[static_cast<std::size_t>(top_pos) * workspace_stride];
 
             // Discard the top parabola if it has infinite distance.
             if (top_sq_dist >= kInfThreshold) {
                 if (top == 0) {
-                    parabola_indices[0] = pos;
-                    envelope_bounds[0]  = -kInf;
-                    envelope_bounds[1]  = kInf;
+                    parabola_indices[0]               = pos;
+                    envelope_bounds[0]                = -kInf;
+                    envelope_bounds[workspace_stride] = kInf;
                     break;
                 }
                 --top;
@@ -101,22 +116,22 @@ __device__ void edt1d(
                 ((current_sq_distance + pos_f * pos_f) - (top_sq_dist + top_pos_f * top_pos_f)) /
                 (2.0f * (pos_f - top_pos_f));
 
-            if (intersect <= envelope_bounds[top]) {
+            if (intersect <= envelope_bounds[static_cast<std::size_t>(top) * workspace_stride]) {
                 // Previous parabola is completely hidden; pop it and re-check.
                 --top;
                 if (top < 0) {
-                    top                 = 0;
-                    parabola_indices[0] = pos;
-                    envelope_bounds[0]  = -kInf;
-                    envelope_bounds[1]  = kInf;
+                    top                               = 0;
+                    parabola_indices[0]               = pos;
+                    envelope_bounds[0]                = -kInf;
+                    envelope_bounds[workspace_stride] = kInf;
                     break;
                 }
             } else {
                 // Push the new parabola onto the envelope stack.
                 ++top;
-                parabola_indices[top]    = pos;
-                envelope_bounds[top]     = intersect;
-                envelope_bounds[top + 1] = kInf;
+                parabola_indices[static_cast<std::size_t>(top) * workspace_stride]    = pos;
+                envelope_bounds[static_cast<std::size_t>(top) * workspace_stride]     = intersect;
+                envelope_bounds[static_cast<std::size_t>(top + 1) * workspace_stride] = kInf;
                 break;
             }
         }
@@ -126,12 +141,15 @@ __device__ void edt1d(
     int envelope_index = 0;
     for (int pos = 0; pos < length; ++pos) {
         const float pos_f = static_cast<float>(pos);
-        while (envelope_bounds[envelope_index + 1] < pos_f) {
+        while (envelope_bounds[static_cast<std::size_t>(envelope_index + 1) * workspace_stride] <
+               pos_f) {
             ++envelope_index;
         }
 
-        const int seed_pos             = parabola_indices[envelope_index];
-        const float seed_sq_dist       = input_sq_distances[seed_pos];
+        const int seed_pos =
+            parabola_indices[static_cast<std::size_t>(envelope_index) * workspace_stride];
+        const float seed_sq_dist =
+            input_sq_distances[static_cast<std::size_t>(seed_pos) * workspace_stride];
         const std::size_t output_index = static_cast<std::size_t>(pos) * output_stride;
 
         if (seed_sq_dist >= kInfThreshold) {
@@ -141,6 +159,47 @@ __device__ void edt1d(
             output_sq_distances[output_index] = diff * diff + seed_sq_dist;
         }
     }
+}
+
+__global__ void edtBatchKernel(
+    float* __restrict__ grid,
+    AxisSliceLayout layout,
+    int line_offset,
+    int batch_lines,
+    int* __restrict__ parabola_indices_buffer,
+    float* __restrict__ envelope_bounds_buffer,
+    float* __restrict__ line_copy_buffer
+)
+{
+    const int batch_index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (batch_index >= batch_lines) return;
+
+    const int line_index = line_offset + batch_index;
+    if (line_index >= layout.total_lines) return;
+
+    const int inner_index         = line_index % layout.inner_line_count;
+    const int outer_index         = line_index / layout.inner_line_count;
+    const std::size_t base_offset = static_cast<std::size_t>(inner_index) * layout.inner_stride +
+                                    static_cast<std::size_t>(outer_index) * layout.outer_stride;
+
+    const std::size_t workspace_stride = static_cast<std::size_t>(batch_lines);
+    float* line_origin                 = grid + base_offset;
+    float* line_copy                   = line_copy_buffer + static_cast<std::size_t>(batch_index);
+
+    for (int pos = 0; pos < layout.line_length; ++pos) {
+        line_copy[static_cast<std::size_t>(pos) * workspace_stride] =
+            line_origin[static_cast<std::size_t>(pos) * layout.element_stride];
+    }
+
+    edt1d(
+        line_copy,
+        line_origin,
+        layout.line_length,
+        layout.element_stride,
+        workspace_stride,
+        parabola_indices_buffer + static_cast<std::size_t>(batch_index),
+        envelope_bounds_buffer + static_cast<std::size_t>(batch_index)
+    );
 }
 
 }  // namespace
