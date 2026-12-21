@@ -202,6 +202,26 @@ __global__ void edtBatchKernel(
     );
 }
 
+__global__ void quantizeSliceKernel(
+    const float* __restrict__ grid,
+    std::size_t offset,
+    std::size_t count,
+    float resolution_m,
+    float max_dist_m,
+    std::uint8_t* __restrict__ out_quantized
+)
+{
+    const std::size_t index = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (index < count) {
+        const float sq_voxel_dist = grid[offset + index];
+        const float distance_m    = (sq_voxel_dist >= kInfThreshold)
+                                        ? max_dist_m
+                                        : fminf(sqrtf(sq_voxel_dist) * resolution_m, max_dist_m);
+        const float normalized    = fmaxf(0.0f, fminf(1.0f, distance_m / max_dist_m));
+        out_quantized[index]      = static_cast<std::uint8_t>(rintf(normalized * 255.0f));
+    }
+}
+
 }  // namespace
 
 bool buildEdf(
