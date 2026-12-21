@@ -123,22 +123,22 @@ __device__ void edt1d(
     }
 
     // Sample the lower envelope to fill in output squared distances.
-    int envelope_idx = 0;
+    int envelope_index = 0;
     for (int pos = 0; pos < length; ++pos) {
         const float pos_f = static_cast<float>(pos);
-        while (envelope_bounds[envelope_idx + 1] < pos_f) {
-            ++envelope_idx;
+        while (envelope_bounds[envelope_index + 1] < pos_f) {
+            ++envelope_index;
         }
 
-        const int seed_pos       = parabola_indices[envelope_idx];
-        const float seed_sq_dist = input_sq_distances[seed_pos];
-        const std::size_t out_i  = static_cast<std::size_t>(pos) * output_stride;
+        const int seed_pos             = parabola_indices[envelope_index];
+        const float seed_sq_dist       = input_sq_distances[seed_pos];
+        const std::size_t output_index = static_cast<std::size_t>(pos) * output_stride;
 
         if (seed_sq_dist >= kInfThreshold) {
-            output_sq_distances[out_i] = kInf;
+            output_sq_distances[output_index] = kInf;
         } else {
-            const float diff           = pos_f - static_cast<float>(seed_pos);
-            output_sq_distances[out_i] = diff * diff + seed_sq_dist;
+            const float diff                  = pos_f - static_cast<float>(seed_pos);
+            output_sq_distances[output_index] = diff * diff + seed_sq_dist;
         }
     }
 }
