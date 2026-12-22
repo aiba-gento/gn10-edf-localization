@@ -16,6 +16,19 @@ using namespace gn10::edf_matcher;
 
 namespace {
 
+float decodeDistanceMeters(const EdfUint8Volume& vol, int vx, int vy, int vz)
+{
+    const std::size_t idx = static_cast<std::size_t>(vx) +
+                            static_cast<std::size_t>(vy) * vol.header.size_x +
+                            static_cast<std::size_t>(vz) * vol.header.size_x * vol.header.size_y;
+    return (static_cast<float>(vol.data[idx]) / 255.0f) * vol.header.max_dist;
+}
+
+int toVoxelIndex(float coord, float origin, float resolution_m)
+{
+    return static_cast<int>(std::floor((coord - origin) / resolution_m));
+}
+
 class EdfBuilderTest : public ::testing::Test
 {
 protected:
@@ -44,7 +57,10 @@ TEST_F(EdfBuilderTest, InvalidInputsReturnFalse)
 {
     const std::string out_path = makeTempPath("gn10_edf_builder_invalid.edf8");
     const Point3f valid_point{0.0f, 0.0f, 0.0f};
-    const EdfBuildConfig valid_cfg{0.1f, 1.0f, 0.5f};
+    EdfBuildConfig valid_cfg{};
+    valid_cfg.resolution_m = 0.1f;
+    valid_cfg.max_dist_m   = 1.0f;
+    valid_cfg.padding_m    = 0.5f;
 
     EXPECT_FALSE(buildEdf(nullptr, 1, valid_cfg, out_path));
     EXPECT_FALSE(buildEdf(&valid_point, 0, valid_cfg, out_path));
@@ -64,7 +80,61 @@ TEST_F(EdfBuilderTest, InvalidInputsReturnFalse)
         {   0.0f, inf_val,     0.0f},
         {   0.0f,    0.0f, -inf_val},
     };
+    // Fails when all input points are non-finite (no valid points remain).
     EXPECT_FALSE(buildEdf(non_finite.data(), non_finite.size(), valid_cfg, out_path));
 
     EXPECT_FALSE(buildEdf(&valid_point, 1, valid_cfg, "/nonexistent_gn10_dir/out.edf8"));
+}
+
+TEST_F(EdfBuilderTest, SinglePointMatchesExact3DEuclideanDistanceAndClampsAtMaxDist)
+{
+    const std::string out_path = makeTempPath("gn10_edf_builder_single.edf8");
+    const Point3f seed{0.5f, -0.3f, 0.2f};
+    EdfBuildConfig cfg{};
+    cfg.resolution_m = 0.1f;
+    cfg.max_dist_m   = 0.6f;
+    cfg.padding_m    = 0.8f;
+
+    ASSERT_TRUE(buildEdf(&seed, 1, cfg, out_path));
+
+    EdfUint8Volume vol;
+    ASSERT_TRUE(loadEdfUint8Binary(out_path, vol));
+    EXPECT_FLOAT_EQ(vol.header.resolution, cfg.resolution_m);
+    EXPECT_FLOAT_EQ(vol.header.max_dist, cfg.max_dist_m);
+
+    const int seed_x = toVoxelIndex(seed.x, vol.header.min_x, cfg.resolution_m);
+    const int seed_y = toVoxelIndex(seed.y, vol.header.min_y, cfg.resolution_m);
+    const int seed_z = toVoxelIndex(seed.z, vol.header.min_z, cfg.resolution_m);
+    ASSERT_GE(seed_x, 0);
+    ASSERT_LT(seed_x, vol.header.size_x);
+    ASSERT_GE(seed_y, 0);
+    ASSERT_LT(seed_y, vol.header.size_y);
+    ASSERT_GE(seed_z, 0);
+    ASSERT_LT(seed_z, vol.header.size_z);
+
+    EXPECT_FLOAT_EQ(decodeDistanceMeters(vol, seed_x, seed_y, seed_z), 0.0f);
+
+    // One uint8 quantization step (0..255) plus a small margin for float rounding error.
+    const float quant_tolerance_m = (cfg.max_dist_m / 255.0f) + 1e-4f;
+
+    bool saw_clamped_max = false;
+    for (int vz = 0; vz < vol.header.size_z; ++vz) {
+        for (int vy = 0; vy < vol.header.size_y; ++vy) {
+            for (int vx = 0; vx < vol.header.size_x; ++vx) {
+                const float dx         = static_cast<float>(vx - seed_x);
+                const float dy         = static_cast<float>(vy - seed_y);
+                const float dz         = static_cast<float>(vz - seed_z);
+                const float raw_dist_m = std::sqrt(dx * dx + dy * dy + dz * dz) * cfg.resolution_m;
+                const float expected   = std::min(raw_dist_m, cfg.max_dist_m);
+                const float actual     = decodeDistanceMeters(vol, vx, vy, vz);
+                EXPECT_NEAR(actual, expected, quant_tolerance_m);
+                // Skip boundary voxels that may fall just below max_dist due to rounding.
+                if (raw_dist_m > cfg.max_dist_m + cfg.resolution_m) {
+                    saw_clamped_max = true;
+                    EXPECT_FLOAT_EQ(actual, cfg.max_dist_m);
+                }
+            }
+        }
+    }
+    EXPECT_TRUE(saw_clamped_max);
 }
