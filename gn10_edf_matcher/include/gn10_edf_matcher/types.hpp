@@ -45,7 +45,7 @@ struct EdfMetadata {
     float max_dist{0.5f};
 };
 #pragma pack(pop)
-static_assert(sizeof(EdfMetadata) == 32, "EdfMetadata must be exactly 32 bytes for .esdf8 format");
+static_assert(sizeof(EdfMetadata) == 32, "EdfMetadata must be exactly 32 bytes for .edf8 format");
 
 struct PreprocessConfig {
     float max_range_m{25.0f};
