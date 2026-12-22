@@ -33,3 +33,15 @@ target_compile_options(edf_matcher PRIVATE
   $<$<COMPILE_LANGUAGE:CXX>:-O3 -Wall -Wextra -Wpedantic>
   $<$<COMPILE_LANGUAGE:CUDA>:-O3 --use_fast_math -Xcompiler=-Wno-pedantic>
 )
+
+include(CTest)
+if(BUILD_TESTING)
+  find_package(GTest REQUIRED)
+  add_executable(test_edf_matcher
+    tests/test_edf_builder.cpp
+  )
+  target_include_directories(test_edf_matcher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_link_libraries(test_edf_matcher PRIVATE edf_matcher GTest::gtest_main)
+  include(GoogleTest)
+  gtest_discover_tests(test_edf_matcher)
+endif()
