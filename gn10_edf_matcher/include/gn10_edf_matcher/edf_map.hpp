@@ -40,23 +40,24 @@ public:
     void clear();
 
     bool valid() const;
-    size_t numLevels() const;
+    std::size_t numLevels() const;
 
     /**
      * @brief Return metadata for the specified pyramid level.
      * @param level Zero-based pyramid index (0 = coarsest, numLevels()-1 = finest).
      * @return Level metadata, or zero-initialized EdfMetadata{} if out of range or not loaded.
      */
-    EdfMetadata metadata(size_t level) const;
+    EdfMetadata metadata(std::size_t level) const;
 
     /**
      * @brief Return total GPU 3D-array VRAM usage across all loaded pyramid levels.
      * @return Total VRAM size in bytes (0 if not loaded).
      */
-    size_t totalVramBytes() const;
+    std::size_t totalVramBytes() const;
 
 private:
     friend class EdfMatcher;  // For cudaTextureObject_t via impl_
+    const std::vector<EdfTexture>& levels() const;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
