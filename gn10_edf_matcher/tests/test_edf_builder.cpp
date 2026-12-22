@@ -166,3 +166,39 @@ TEST_F(EdfBuilderTest, SinglePointMatchesExact3DEuclideanDistanceAndClampsAtMaxD
     };
     expectMatchesBruteForce(vol, seeds, cfg);
 }
+
+TEST_F(EdfBuilderTest, NonCubicMultiPointMatchesBruteForceAndExercisesEnvelope)
+{
+    const std::string out_path        = makeTempPath("gn10_edf_builder_noncubic.edf8");
+    const std::vector<Point3f> points = {
+        {0.0f, 0.0f, 0.0f},
+        {0.9f, 0.0f, 0.0f},
+        {0.3f, 0.5f, 0.2f},
+        {0.6f, 0.2f, 0.2f},
+    };
+    EdfBuildConfig cfg{};
+    cfg.resolution_m = 0.1f;
+    cfg.max_dist_m   = 1.5f;
+    cfg.padding_m    = 0.2f;
+
+    ASSERT_TRUE(buildEdf(points.data(), points.size(), cfg, out_path));
+
+    EdfUint8Volume vol;
+    ASSERT_TRUE(loadEdfUint8Binary(out_path, vol));
+    // Require distinct axis sizes to catch stride or axis mix-ups.
+    ASSERT_NE(vol.header.size_x, vol.header.size_y);
+    ASSERT_NE(vol.header.size_y, vol.header.size_z);
+    ASSERT_NE(vol.header.size_x, vol.header.size_z);
+
+    std::vector<VoxelCoord> seeds;
+    seeds.reserve(points.size());
+    for (const auto& p : points) {
+        seeds.push_back({
+            toVoxelIndex(p.x, vol.header.min_x, cfg.resolution_m),
+            toVoxelIndex(p.y, vol.header.min_y, cfg.resolution_m),
+            toVoxelIndex(p.z, vol.header.min_z, cfg.resolution_m),
+        });
+    }
+
+    expectMatchesBruteForce(vol, seeds, cfg, false);
+}
