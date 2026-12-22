@@ -202,3 +202,44 @@ TEST_F(EdfBuilderTest, NonCubicMultiPointMatchesBruteForceAndExercisesEnvelope)
 
     expectMatchesBruteForce(vol, seeds, cfg, false);
 }
+
+TEST_F(EdfBuilderTest, IgnoresNonFinitePointsInInput)
+{
+    const std::string clean_path = makeTempPath("gn10_edf_builder_clean.edf8");
+    const std::string dirty_path = makeTempPath("gn10_edf_builder_dirty.edf8");
+
+    EdfBuildConfig cfg{};
+    cfg.resolution_m = 0.1f;
+    cfg.max_dist_m   = 1.0f;
+    cfg.padding_m    = 0.3f;
+
+    const std::vector<Point3f> clean_points = {
+        {0.0f, 0.0f, 0.0f},
+        {0.4f, 0.2f, 0.1f},
+    };
+
+    // Inject non-finite values on each axis so missing per-axis checks are caught.
+    constexpr float kNan              = std::numeric_limits<float>::quiet_NaN();
+    constexpr float kInf              = std::numeric_limits<float>::infinity();
+    std::vector<Point3f> dirty_points = clean_points;
+    dirty_points.push_back({kNan, 1.0f, 2.0f});
+    dirty_points.push_back({1.0f, kInf, 2.0f});
+    dirty_points.push_back({1.0f, 2.0f, -kInf});
+
+    ASSERT_TRUE(buildEdf(clean_points.data(), clean_points.size(), cfg, clean_path));
+    ASSERT_TRUE(buildEdf(dirty_points.data(), dirty_points.size(), cfg, dirty_path));
+
+    EdfUint8Volume clean_vol;
+    EdfUint8Volume dirty_vol;
+    ASSERT_TRUE(loadEdfUint8Binary(clean_path, clean_vol));
+    ASSERT_TRUE(loadEdfUint8Binary(dirty_path, dirty_vol));
+
+    // Verify both AABB sizing (CPU) and splatted distance data (GPU) match identically.
+    EXPECT_EQ(dirty_vol.header.size_x, clean_vol.header.size_x);
+    EXPECT_EQ(dirty_vol.header.size_y, clean_vol.header.size_y);
+    EXPECT_EQ(dirty_vol.header.size_z, clean_vol.header.size_z);
+    EXPECT_FLOAT_EQ(dirty_vol.header.min_x, clean_vol.header.min_x);
+    EXPECT_FLOAT_EQ(dirty_vol.header.min_y, clean_vol.header.min_y);
+    EXPECT_FLOAT_EQ(dirty_vol.header.min_z, clean_vol.header.min_z);
+    EXPECT_EQ(dirty_vol.data, clean_vol.data);
+}
