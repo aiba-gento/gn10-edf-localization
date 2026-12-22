@@ -16,6 +16,9 @@ using namespace gn10::edf_matcher;
 
 namespace {
 
+constexpr float kNan = std::numeric_limits<float>::quiet_NaN();
+constexpr float kInf = std::numeric_limits<float>::infinity();
+
 struct VoxelCoord {
     int x;
     int y;
@@ -120,12 +123,10 @@ TEST_F(EdfBuilderTest, InvalidInputsReturnFalse)
     bad_max_dist.max_dist_m     = -1.0f;
     EXPECT_FALSE(buildEdf(&valid_point, 1, bad_max_dist, out_path));
 
-    const float nan_val                   = std::numeric_limits<float>::quiet_NaN();
-    const float inf_val                   = std::numeric_limits<float>::infinity();
     const std::vector<Point3f> non_finite = {
-        {nan_val,    0.0f,     0.0f},
-        {   0.0f, inf_val,     0.0f},
-        {   0.0f,    0.0f, -inf_val},
+        {kNan, 0.0f,  0.0f},
+        {0.0f, kInf,  0.0f},
+        {0.0f, 0.0f, -kInf},
     };
     // Fails when all input points are non-finite (no valid points remain).
     EXPECT_FALSE(buildEdf(non_finite.data(), non_finite.size(), valid_cfg, out_path));
@@ -219,8 +220,6 @@ TEST_F(EdfBuilderTest, IgnoresNonFinitePointsInInput)
     };
 
     // Inject non-finite values on each axis so missing per-axis checks are caught.
-    constexpr float kNan              = std::numeric_limits<float>::quiet_NaN();
-    constexpr float kInf              = std::numeric_limits<float>::infinity();
     std::vector<Point3f> dirty_points = clean_points;
     dirty_points.push_back({kNan, 1.0f, 2.0f});
     dirty_points.push_back({1.0f, kInf, 2.0f});
