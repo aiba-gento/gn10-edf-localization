@@ -10,7 +10,7 @@
 #include <limits>
 #include <vector>
 
-#include "cuda/cuda_buffer.hpp"
+#include "cuda_buffer.hpp"
 #include "edf_io.hpp"
 
 namespace gn10::edf_matcher {
