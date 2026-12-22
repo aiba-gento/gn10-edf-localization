@@ -243,3 +243,39 @@ TEST_F(EdfBuilderTest, IgnoresNonFinitePointsInInput)
     EXPECT_FLOAT_EQ(dirty_vol.header.min_z, clean_vol.header.min_z);
     EXPECT_EQ(dirty_vol.data, clean_vol.data);
 }
+
+TEST_F(EdfBuilderTest, MultiBatchGridMatchesExactDistanceAcrossBatchBoundaries)
+{
+    const std::string out_path = makeTempPath("gn10_edf_builder_multibatch.edf8");
+
+    // 30 m x 30 m x 0.1 m slab at 0.1 m resolution -> ~305 x 305 x 5 (~465k voxels, ~93k Z-lines),
+    // which exceeds the 96 MiB workspace batch limit (~27k lines/batch) and exercises multiple
+    // batches including a partial tail batch.
+    const std::vector<Point3f> points = {
+        { 0.0f,  0.0f, 0.0f},
+        {30.0f, 30.0f, 0.1f},
+    };
+
+    EdfBuildConfig cfg{};
+    cfg.resolution_m = 0.1f;
+    cfg.max_dist_m   = 2.0f;
+    cfg.padding_m    = 0.2f;
+
+    ASSERT_TRUE(buildEdf(points.data(), points.size(), cfg, out_path));
+
+    EdfUint8Volume vol;
+    ASSERT_TRUE(loadEdfUint8Binary(out_path, vol));
+    ASSERT_GT(vol.header.size_x * vol.header.size_y, 80000);
+
+    std::vector<VoxelCoord> seeds;
+    seeds.reserve(points.size());
+    for (const auto& p : points) {
+        seeds.push_back({
+            toVoxelIndex(p.x, vol.header.min_x, cfg.resolution_m),
+            toVoxelIndex(p.y, vol.header.min_y, cfg.resolution_m),
+            toVoxelIndex(p.z, vol.header.min_z, cfg.resolution_m),
+        });
+    }
+
+    expectMatchesBruteForce(vol, seeds, cfg);
+}
