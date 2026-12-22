@@ -16,6 +16,12 @@ using namespace gn10::edf_matcher;
 
 namespace {
 
+struct VoxelCoord {
+    int x;
+    int y;
+    int z;
+};
+
 float decodeDistanceMeters(const EdfUint8Volume& vol, int vx, int vy, int vz)
 {
     const std::size_t idx = static_cast<std::size_t>(vx) +
@@ -27,6 +33,47 @@ float decodeDistanceMeters(const EdfUint8Volume& vol, int vx, int vy, int vz)
 int toVoxelIndex(float coord, float origin, float resolution_m)
 {
     return static_cast<int>(std::floor((coord - origin) / resolution_m));
+}
+
+void expectMatchesBruteForce(
+    const EdfUint8Volume& vol,
+    const std::vector<VoxelCoord>& seeds,
+    const EdfBuildConfig& cfg,
+    bool require_clamped_max = true
+)
+{
+    // One uint8 quantization step (0..255) plus a small margin for float rounding error.
+    const float quant_tolerance_m = (cfg.max_dist_m / 255.0f) + 1e-4f;
+    bool saw_clamped_max          = false;
+
+    for (int vz = 0; vz < vol.header.size_z; ++vz) {
+        for (int vy = 0; vy < vol.header.size_y; ++vy) {
+            for (int vx = 0; vx < vol.header.size_x; ++vx) {
+                float min_sq = std::numeric_limits<float>::max();
+                for (const auto& s : seeds) {
+                    const float dx = static_cast<float>(vx - s.x);
+                    const float dy = static_cast<float>(vy - s.y);
+                    const float dz = static_cast<float>(vz - s.z);
+                    min_sq         = std::min(min_sq, dx * dx + dy * dy + dz * dz);
+                }
+
+                const float raw_dist_m = std::sqrt(min_sq) * cfg.resolution_m;
+                const float expected   = std::min(raw_dist_m, cfg.max_dist_m);
+                const float actual     = decodeDistanceMeters(vol, vx, vy, vz);
+                EXPECT_NEAR(actual, expected, quant_tolerance_m);
+
+                // Skip boundary voxels that may fall just below max_dist due to rounding.
+                if (raw_dist_m > cfg.max_dist_m + cfg.resolution_m) {
+                    saw_clamped_max = true;
+                    EXPECT_FLOAT_EQ(actual, cfg.max_dist_m);
+                }
+            }
+        }
+    }
+
+    if (require_clamped_max) {
+        EXPECT_TRUE(saw_clamped_max);
+    }
 }
 
 class EdfBuilderTest : public ::testing::Test
@@ -114,27 +161,8 @@ TEST_F(EdfBuilderTest, SinglePointMatchesExact3DEuclideanDistanceAndClampsAtMaxD
 
     EXPECT_FLOAT_EQ(decodeDistanceMeters(vol, seed_x, seed_y, seed_z), 0.0f);
 
-    // One uint8 quantization step (0..255) plus a small margin for float rounding error.
-    const float quant_tolerance_m = (cfg.max_dist_m / 255.0f) + 1e-4f;
-
-    bool saw_clamped_max = false;
-    for (int vz = 0; vz < vol.header.size_z; ++vz) {
-        for (int vy = 0; vy < vol.header.size_y; ++vy) {
-            for (int vx = 0; vx < vol.header.size_x; ++vx) {
-                const float dx         = static_cast<float>(vx - seed_x);
-                const float dy         = static_cast<float>(vy - seed_y);
-                const float dz         = static_cast<float>(vz - seed_z);
-                const float raw_dist_m = std::sqrt(dx * dx + dy * dy + dz * dz) * cfg.resolution_m;
-                const float expected   = std::min(raw_dist_m, cfg.max_dist_m);
-                const float actual     = decodeDistanceMeters(vol, vx, vy, vz);
-                EXPECT_NEAR(actual, expected, quant_tolerance_m);
-                // Skip boundary voxels that may fall just below max_dist due to rounding.
-                if (raw_dist_m > cfg.max_dist_m + cfg.resolution_m) {
-                    saw_clamped_max = true;
-                    EXPECT_FLOAT_EQ(actual, cfg.max_dist_m);
-                }
-            }
-        }
-    }
-    EXPECT_TRUE(saw_clamped_max);
+    const std::vector<VoxelCoord> seeds{
+        {seed_x, seed_y, seed_z}
+    };
+    expectMatchesBruteForce(vol, seeds, cfg);
 }
