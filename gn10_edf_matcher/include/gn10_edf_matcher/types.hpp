@@ -51,12 +51,6 @@ struct PreprocessConfig {
     float max_range_m{25.0f};
     // Filter sensor-frame (0,0,0) non-returns [m]
     float sensor_min_range_m{0.15f};
-    // 2D cylinder self-filter radius [m]
-    float self_filter_radius_m{0.50f};
-    // 2D cylinder self-filter Z lower bound [m]
-    float self_filter_z_min_m{-0.50f};
-    // 2D cylinder self-filter Z upper bound [m]
-    float self_filter_z_max_m{1.50f};
     // <= 0 => auto-match EDF resolution [m]
     float voxel_size_m{0.0f};
     std::size_t max_points{200000};
