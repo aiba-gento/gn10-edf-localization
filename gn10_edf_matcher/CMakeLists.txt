@@ -45,7 +45,7 @@ if(BUILD_TESTING)
     tests/test_cloud_preprocessor.cpp
   )
   target_include_directories(test_edf_matcher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-  target_link_libraries(test_edf_matcher PRIVATE edf_matcher GTest::gtest_main)
+  target_link_libraries(test_edf_matcher PRIVATE edf_matcher GTest::gtest_main CUDA::cudart)
   include(GoogleTest)
   gtest_discover_tests(test_edf_matcher)
 endif()
