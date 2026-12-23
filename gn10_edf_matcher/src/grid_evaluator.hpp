@@ -56,25 +56,6 @@ public:
     );
 
     /**
-     * @brief Extract points whose EDF distance at pose is <= gate_dist into an internal GPU buffer.
-     * @param edf Uploaded GPU 3D EDF texture.
-     * @param d_points Device pointer to input XYZ points (3 floats/pt).
-     * @param num_points Number of input points.
-     * @param pose Reference pose in map frame.
-     * @param gate_dist Distance threshold in meters for inlier acceptance.
-     * @param out_d_inliers Output device pointer to compacted inlier points.
-     * @return Number of extracted inlier points.
-     */
-    int filterInliers(
-        const EdfTexture& edf,
-        const float* d_points,
-        int num_points,
-        const Pose6D& pose,
-        float gate_dist,
-        const float*& out_d_inliers
-    );
-
-    /**
      * @brief Initialize a zero-sync GPU-resident multi-stage refinement pipeline.
      * @return true if GPU scratch buffers were reserved and initial state enqueued.
      */
@@ -121,10 +102,7 @@ private:
     DeviceBuffer<float4> d_weighted_pts_;
     DeviceBuffer<float4> d_inliers_f4_;
     DeviceBuffer<float> d_weight_sums_;  // [0] = primary sum, [1] = gated inlier sum
-
-    DeviceBuffer<float> d_inliers_;
     DeviceBuffer<int> d_inlier_count_;
-    PinnedHostBuffer<int> h_inlier_count_pinned_;
 
     DeviceBuffer<std::uint8_t> d_pipeline_state_;
     PinnedHostBuffer<std::uint8_t> h_pipeline_result_;
