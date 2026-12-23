@@ -42,6 +42,7 @@ if(BUILD_TESTING)
   find_package(GTest REQUIRED)
   add_executable(test_edf_matcher
     tests/test_edf_builder.cpp
+    tests/test_cloud_preprocessor.cpp
   )
   target_include_directories(test_edf_matcher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_link_libraries(test_edf_matcher PRIVATE edf_matcher GTest::gtest_main)
