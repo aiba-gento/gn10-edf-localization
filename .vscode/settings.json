@@ -19,7 +19,8 @@
     "C_Cpp.clang_format_style": "file",
     "C_Cpp.default.includePath": [
         "${workspaceFolder}/**",
-        "/usr/local/cuda/include"
+        "/usr/local/cuda/include",
+        "/usr/local/cuda/include/cccl"
     ],
     "files.associations": {
         "*.cu": "cuda-cpp",

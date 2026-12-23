@@ -17,6 +17,9 @@ find_package(CUDAToolkit REQUIRED)
 add_library(edf_matcher SHARED
   src/edf_io.cpp
   src/edf_builder.cu
+  src/edf_map.cpp
+  src/edf_texture.cpp
+  src/cloud_preprocessor.cu
 )
 
 target_include_directories(edf_matcher
