@@ -16,6 +16,9 @@
     "[c]": {
         "editor.defaultFormatter": "ms-vscode.cpptools"
     },
+    "[cuda-cpp]": {
+        "editor.defaultFormatter": "ms-vscode.cpptools"
+    },
     "C_Cpp.clang_format_style": "file",
     "C_Cpp.default.includePath": [
         "${workspaceFolder}/**",
