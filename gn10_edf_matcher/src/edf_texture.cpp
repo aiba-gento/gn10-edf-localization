@@ -87,9 +87,9 @@ bool EdfTexture::upload(const EdfMetadata& metadata, const std::uint8_t* data, s
     res_desc.res.array.array = array_;
 
     cudaTextureDesc tex_desc{};
-    tex_desc.addressMode[0]   = cudaAddressModeClamp;
-    tex_desc.addressMode[1]   = cudaAddressModeClamp;
-    tex_desc.addressMode[2]   = cudaAddressModeClamp;
+    tex_desc.addressMode[0]   = cudaAddressModeBorder;
+    tex_desc.addressMode[1]   = cudaAddressModeBorder;
+    tex_desc.addressMode[2]   = cudaAddressModeBorder;
     tex_desc.filterMode       = cudaFilterModeLinear;         // Linear trianear
     tex_desc.readMode         = cudaReadModeNormalizedFloat;  // 0.0 - 1.0 normalized
     tex_desc.normalizedCoords = 0;
