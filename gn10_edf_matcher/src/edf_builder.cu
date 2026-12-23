@@ -1,5 +1,3 @@
-#include "gn10_edf_matcher/edf_builder.hpp"
-
 #include <cuda_runtime.h>
 
 #include <algorithm>
@@ -12,6 +10,7 @@
 
 #include "cuda_buffer.hpp"
 #include "edf_io.hpp"
+#include "gn10_edf_matcher/edf_builder.hpp"
 
 namespace gn10::edf_matcher {
 
@@ -61,14 +60,12 @@ __global__ void splatPointsKernel(
     const int voxel_y   = static_cast<int>(floorf((point.y - min_y) * inv_resolution));
     const int voxel_z   = static_cast<int>(floorf((point.z - min_z) * inv_resolution));
 
-    if (voxel_x >= 0 && voxel_x < size_x &&
-        voxel_y >= 0 && voxel_y < size_y &&
-        voxel_z >= 0 && voxel_z < size_z) {
-        const std::size_t linear_index =
-            static_cast<std::size_t>(voxel_x) +
-            static_cast<std::size_t>(voxel_y) * size_x +
-            static_cast<std::size_t>(voxel_z) * size_x * size_y;
-        grid[linear_index] = 0.0f;
+    if (voxel_x >= 0 && voxel_x < size_x && voxel_y >= 0 && voxel_y < size_y && voxel_z >= 0 &&
+        voxel_z < size_z) {
+        const std::size_t linear_index = static_cast<std::size_t>(voxel_x) +
+                                         static_cast<std::size_t>(voxel_y) * size_x +
+                                         static_cast<std::size_t>(voxel_z) * size_x * size_y;
+        grid[linear_index]             = 0.0f;
     }
 }
 
@@ -143,7 +140,8 @@ __device__ void edt1d(
     int envelope_index = 0;
     for (int pos = 0; pos < length; ++pos) {
         const float pos_f = static_cast<float>(pos);
-        while (envelope_bounds[static_cast<std::size_t>(envelope_index + 1) * workspace_stride] < pos_f) {
+        while (envelope_bounds[static_cast<std::size_t>(envelope_index + 1) * workspace_stride] <
+               pos_f) {
             ++envelope_index;
         }
 
@@ -178,11 +176,10 @@ __global__ void edtBatchKernel(
     const int line_index = line_offset + batch_index;
     if (line_index >= layout.total_lines) return;
 
-    const int inner_index = line_index % layout.inner_line_count;
-    const int outer_index = line_index / layout.inner_line_count;
-    const std::size_t base_offset =
-        static_cast<std::size_t>(inner_index) * layout.inner_stride +
-        static_cast<std::size_t>(outer_index) * layout.outer_stride;
+    const int inner_index         = line_index % layout.inner_line_count;
+    const int outer_index         = line_index / layout.inner_line_count;
+    const std::size_t base_offset = static_cast<std::size_t>(inner_index) * layout.inner_stride +
+                                    static_cast<std::size_t>(outer_index) * layout.outer_stride;
 
     const std::size_t workspace_stride = static_cast<std::size_t>(batch_lines);
     float* line_origin                 = grid + base_offset;
@@ -216,12 +213,11 @@ __global__ void quantizeSliceKernel(
     const std::size_t index = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (index < count) {
         const float sq_voxel_dist = grid[offset + index];
-        const float distance_m =
-            (sq_voxel_dist >= kInfThreshold)
-                ? max_dist_m
-                : fminf(sqrtf(sq_voxel_dist) * resolution_m, max_dist_m);
-        const float normalized = fmaxf(0.0f, fminf(1.0f, distance_m / max_dist_m));
-        out_quantized[index]   = static_cast<std::uint8_t>(rintf(normalized * 255.0f));
+        const float distance_m    = (sq_voxel_dist >= kInfThreshold)
+                                        ? max_dist_m
+                                        : fminf(sqrtf(sq_voxel_dist) * resolution_m, max_dist_m);
+        const float normalized    = fmaxf(0.0f, fminf(1.0f, distance_m / max_dist_m));
+        out_quantized[index]      = static_cast<std::uint8_t>(rintf(normalized * 255.0f));
     }
 }
 
@@ -234,8 +230,8 @@ bool buildEdf(
     const std::string& output_path
 )
 {
-    if (!map_points || num_points == 0 ||
-        config.resolution_m <= 1e-4f || config.max_dist_m <= 1e-4f) {
+    if (!map_points || num_points == 0 || config.resolution_m <= 1e-4f ||
+        config.max_dist_m <= 1e-4f) {
         return false;
     }
 
@@ -289,7 +285,10 @@ bool buildEdf(
             return false;
         }
         if (cudaMemcpy(
-                device_points.data(), map_points, num_points * sizeof(Point3f), cudaMemcpyHostToDevice
+                device_points.data(),
+                map_points,
+                num_points * sizeof(Point3f),
+                cudaMemcpyHostToDevice
             ) != cudaSuccess) {
             std::cerr << "[buildEdf] cudaMemcpy H2D failed\n";
             return false;
@@ -330,9 +329,15 @@ bool buildEdf(
         DeviceBuffer<int> device_parabola_indices;
         DeviceBuffer<float> device_envelope_bounds;
         DeviceBuffer<float> device_line_copy_buffer;
-        if (!device_parabola_indices.allocate(static_cast<std::size_t>(batch_lines) * max_axis_length) ||
-            !device_envelope_bounds.allocate(static_cast<std::size_t>(batch_lines) * (max_axis_length + 1)) ||
-            !device_line_copy_buffer.allocate(static_cast<std::size_t>(batch_lines) * max_axis_length)) {
+        if (!device_parabola_indices.allocate(
+                static_cast<std::size_t>(batch_lines) * max_axis_length
+            ) ||
+            !device_envelope_bounds.allocate(
+                static_cast<std::size_t>(batch_lines) * (max_axis_length + 1)
+            ) ||
+            !device_line_copy_buffer.allocate(
+                static_cast<std::size_t>(batch_lines) * max_axis_length
+            )) {
             std::cerr << "[buildEdf] OOM allocating 96 MiB EDT workspace\n";
             return false;
         }
@@ -342,16 +347,18 @@ bool buildEdf(
         const std::size_t stride_z = static_cast<std::size_t>(size_x) * size_y;
 
         const AxisSliceLayout axis_layouts[3] = {
-            {size_x, size_y, size_y * size_z, stride_x, stride_y, stride_z},  // X-axis
-            {size_y, size_x, size_x * size_z, stride_y, stride_x, stride_z},  // Y-axis
-            {size_z, size_x, size_x * size_y, stride_z, stride_x, stride_y},  // Z-axis
+            {size_x, size_y, size_y * size_z, stride_x, stride_y, stride_z}, // X-axis
+            {size_y, size_x, size_x * size_z, stride_y, stride_x, stride_z}, // Y-axis
+            {size_z, size_x, size_x * size_y, stride_z, stride_x, stride_y}, // Z-axis
         };
 
         for (const AxisSliceLayout& layout : axis_layouts) {
-            for (int line_offset = 0; line_offset < layout.total_lines; line_offset += batch_lines) {
-                const int active_lines = std::min(batch_lines, layout.total_lines - line_offset);
-                const auto batch_blocks =
-                    static_cast<unsigned int>((active_lines + kThreadsPerBlock - 1) / kThreadsPerBlock);
+            for (int line_offset = 0; line_offset < layout.total_lines;
+                 line_offset += batch_lines) {
+                const int active_lines  = std::min(batch_lines, layout.total_lines - line_offset);
+                const auto batch_blocks = static_cast<unsigned int>(
+                    (active_lines + kThreadsPerBlock - 1) / kThreadsPerBlock
+                );
                 edtBatchKernel<<<batch_blocks, kThreadsPerBlock>>>(
                     device_grid.data(),
                     layout,
