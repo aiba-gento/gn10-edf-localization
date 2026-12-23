@@ -10,6 +10,7 @@
 namespace gn10::edf_matcher {
 
 class EdfMatcher;
+class EdfTexture;
 
 class EdfMap
 {
