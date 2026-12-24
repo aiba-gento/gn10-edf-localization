@@ -46,7 +46,7 @@ MatchResult LocalTracker::track(
         return res;
     }
 
-    const auto t0 = std::chrono::steady_clock::now();
+    const auto t_start = std::chrono::steady_clock::now();
 
     const float eff_m =
         std::min(edf.metadata().max_dist, std::max(0.01f, config_.max_dist_thresh_m));
@@ -204,8 +204,8 @@ MatchResult LocalTracker::track(
         ok = evaluator.finishPipeline(cur_pose, cur_cost, n_inliers);
     }
 
-    const auto t1    = std::chrono::steady_clock::now();
-    res.match_ms     = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    const auto t_end = std::chrono::steady_clock::now();
+    res.match_ms     = std::chrono::duration<double, std::milli>(t_end - t_start).count();
     res.pose         = cur_pose;
     res.cost         = cur_cost;
     res.inlier_ratio = static_cast<float>(n_inliers) / static_cast<float>(std::max(1, num_points));
