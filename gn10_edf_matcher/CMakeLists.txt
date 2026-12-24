@@ -22,6 +22,7 @@ add_library(edf_matcher SHARED
   src/cloud_preprocessor.cu
   src/grid_evaluator.cu
   src/edf_matcher.cpp
+  src/local_tracker.cpp
 )
 
 target_include_directories(edf_matcher
