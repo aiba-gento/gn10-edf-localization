@@ -141,7 +141,7 @@ MatchResult LocalTracker::track(
         }
     }
 
-    // Stage 2: Zero-Sync GPU-Resident Alternating SplitGrid Cascade
+    // GPU-Resident Alternating SplitGrid Cascade
     current_pose = best_coarse_pose;
     current_cost = best_coarse_cost;
     if (!evaluator.beginPipeline(

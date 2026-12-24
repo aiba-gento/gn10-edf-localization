@@ -46,8 +46,6 @@ struct RigidTransform3D {
     float r20, r21, r22;
     float tx, ty, tz;
 
-    // Pre-bake EDF grid scaling (inv_resolution) and origin offset (-min_x/y/z) into the
-    // 3x4 transform once per pose so the inner point loop directly yields texture coordinates.
     __host__ __device__ static RigidTransform3D fromPoseToEdfGrid(
         const Pose6D& pose, const EdfQueryParams& edf
     )
@@ -76,9 +74,6 @@ struct RigidTransform3D {
     }
 };
 
-// Center-agnostic 6DoF grid axes: works identically with Host-passed or Device-resident center
-// Pose6D, and guarantees zero floating-point drift at the center index (index_x == half_steps_x =>
-// offset == 0.0f).
 struct GridAxes6D {
     int half_steps_x, half_steps_y, half_steps_z, half_steps_rp, half_steps_yaw;
     int count_x, count_y, count_z, count_roll, count_pitch, count_yaw;
@@ -169,8 +164,6 @@ __device__ __forceinline__ float warpReduceSum(float value)
     return value;
 }
 
-// Packs strided 3-float points into contiguous 16B-aligned float4 {x, y, z, w} and sums weights in
-// 1 pass.
 __global__ void packWeightedPointsKernel(
     const float* __restrict__ src_points,
     int num_sampled,
@@ -352,8 +345,7 @@ __global__ void evaluateDeviceCenteredGrid2DKernel(
     );
 }
 
-// Single-block deterministic ArgMin that updates DevicePipelineState directly on GPU (zero CPU
-// sync).
+// Single-block deterministic ArgMin that updates DevicePipelineState directly on GPU.
 __global__ void selectBestDevicePoseKernel(
     const float* __restrict__ costs,
     int total_poses,

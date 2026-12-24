@@ -68,14 +68,12 @@ public:
     );
 
     /**
-     * @brief Enqueue one grid refinement stage centered around the current device-resident pose
-     * (zero CPU sync).
+     * @brief Enqueue one grid refinement stage centered around the current device-resident pose.
      */
     bool enqueueStage(const EdfTexture& edf, const GridSpec& relative_spec);
 
     /**
-     * @brief Enqueue GPU-side inlier gating around the current device-resident pose (zero CPU
-     * sync).
+     * @brief Enqueue GPU-side inlier gating around the current device-resident pose.
      */
     bool enqueueInlierGate(const EdfTexture& edf, float gate_dist_m, int min_inliers = 30);
 
