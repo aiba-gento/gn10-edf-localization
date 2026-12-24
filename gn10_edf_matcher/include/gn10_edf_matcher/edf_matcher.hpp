@@ -28,7 +28,7 @@ public:
     GlobalSearchResult relocalize(
         const EdfMap& map,
         const Point3f* points,
-        size_t count,
+        std::size_t count,
         const GlobalSearchConfig& bounds,
         const float* tf_base_sensor_3x4 = nullptr
     );
