@@ -28,15 +28,15 @@ struct EdfQueryParams {
 
 EdfQueryParams makeEdfQueryParams(const EdfTexture& edf)
 {
-    const EdfMetadata& m = edf.metadata();
+    const EdfMetadata& metadata = edf.metadata();
     return EdfQueryParams{
         edf.textureObject(),
-        m.min_x,
-        m.min_y,
-        m.min_z,
-        1.0f / m.resolution,
-        m.max_dist,
-        1.0f / m.max_dist,
+        metadata.min_x,
+        metadata.min_y,
+        metadata.min_z,
+        1.0f / metadata.resolution,
+        metadata.max_dist,
+        1.0f / metadata.max_dist,
     };
 }
 
@@ -52,23 +52,26 @@ struct RigidTransform3D {
         const Pose6D& pose, const EdfQueryParams& edf
     )
     {
-        const float cr = cosf(pose.roll), sr = sinf(pose.roll);
-        const float cp = cosf(pose.pitch), sp = sinf(pose.pitch);
-        const float cy = cosf(pose.yaw), sy = sinf(pose.yaw);
-        const float s = edf.inv_resolution;
+        const float cos_roll  = cosf(pose.roll);
+        const float sin_roll  = sinf(pose.roll);
+        const float cos_pitch = cosf(pose.pitch);
+        const float sin_pitch = sinf(pose.pitch);
+        const float cos_yaw   = cosf(pose.yaw);
+        const float sin_yaw   = sinf(pose.yaw);
+        const float scale     = edf.inv_resolution;
         return RigidTransform3D{
-            (cy * cp) * s,
-            (cy * sp * sr - sy * cr) * s,
-            (cy * sp * cr + sy * sr) * s,
-            (sy * cp) * s,
-            (sy * sp * sr + cy * cr) * s,
-            (sy * sp * cr - cy * sr) * s,
-            (-sp) * s,
-            (cp * sr) * s,
-            (cp * cr) * s,
-            (pose.x - edf.min_x) * s,
-            (pose.y - edf.min_y) * s,
-            (pose.z - edf.min_z) * s,
+            (cos_yaw * cos_pitch) * scale,
+            (cos_yaw * sin_pitch * sin_roll - sin_yaw * cos_roll) * scale,
+            (cos_yaw * sin_pitch * cos_roll + sin_yaw * sin_roll) * scale,
+            (sin_yaw * cos_pitch) * scale,
+            (sin_yaw * sin_pitch * sin_roll + cos_yaw * cos_roll) * scale,
+            (sin_yaw * sin_pitch * cos_roll - cos_yaw * sin_roll) * scale,
+            (-sin_pitch) * scale,
+            (cos_pitch * sin_roll) * scale,
+            (cos_pitch * cos_roll) * scale,
+            (pose.x - edf.min_x) * scale,
+            (pose.y - edf.min_y) * scale,
+            (pose.z - edf.min_z) * scale,
         };
     }
 };
@@ -147,7 +150,7 @@ struct DevicePipelineState {
     Pose6D pose;
     float cost;
     int inlier_count;
-    const float4* active_pts;
+    const float4* active_points;
     int active_count;
     const float* active_weight_sum;
 };
@@ -158,51 +161,52 @@ __device__ __forceinline__ float normalizeAngleDevice(float angle)
     return remainderf(angle, kTwoPi);
 }
 
-__device__ __forceinline__ float warpReduceSum(float val)
+__device__ __forceinline__ float warpReduceSum(float value)
 {
     for (int offset = kWarpSize >> 1; offset > 0; offset >>= 1) {
-        val += __shfl_down_sync(0xffffffffu, val, offset);
+        value += __shfl_down_sync(0xffffffffu, value, offset);
     }
-    return val;
+    return value;
 }
 
 // Packs strided 3-float points into contiguous 16B-aligned float4 {x, y, z, w} and sums weights in
 // 1 pass.
 __global__ void packWeightedPointsKernel(
-    const float* __restrict__ src_pts,
+    const float* __restrict__ src_points,
     int num_sampled,
     int stride,
-    float inv_r0_sq,
-    float4* __restrict__ dst_f4,
+    float inv_weight_r0_sq,
+    float4* __restrict__ dst_weighted_points,
     float* __restrict__ out_weight_sum
 )
 {
     constexpr int kWarps = kPackThreads / kWarpSize;
-    __shared__ float s_warp_w[kWarps];
+    __shared__ float shared_warp_weight[kWarps];
 
-    const int k       = blockIdx.x * blockDim.x + threadIdx.x;
-    const int lane_id = threadIdx.x & (kWarpSize - 1);
-    const int warp_id = threadIdx.x >> 5;
+    const int sample_index = blockIdx.x * blockDim.x + threadIdx.x;
+    const int lane_id      = threadIdx.x & (kWarpSize - 1);
+    const int warp_id      = threadIdx.x >> 5;
 
-    float w = 0.0f;
-    if (k < num_sampled) {
-        const int src_i = k * stride;
-        const float lx  = src_pts[src_i * 3 + 0];
-        const float ly  = src_pts[src_i * 3 + 1];
-        const float lz  = src_pts[src_i * 3 + 2];
-        w = (inv_r0_sq > 0.0f) ? (1.0f / (1.0f + (lx * lx + ly * ly + lz * lz) * inv_r0_sq)) : 1.0f;
-        dst_f4[k] = make_float4(lx, ly, lz, w);
+    float weight = 0.0f;
+    if (sample_index < num_sampled) {
+        const int src_index = sample_index * stride;
+        const float local_x = src_points[src_index * 3 + 0];
+        const float local_y = src_points[src_index * 3 + 1];
+        const float local_z = src_points[src_index * 3 + 2];
+        const float dist_sq = local_x * local_x + local_y * local_y + local_z * local_z;
+        weight = (inv_weight_r0_sq > 0.0f) ? (1.0f / (1.0f + dist_sq * inv_weight_r0_sq)) : 1.0f;
+        dst_weighted_points[sample_index] = make_float4(local_x, local_y, local_z, weight);
     }
 
-    w = warpReduceSum(w);
-    if (lane_id == 0) s_warp_w[warp_id] = w;
+    weight = warpReduceSum(weight);
+    if (lane_id == 0) shared_warp_weight[warp_id] = weight;
     __syncthreads();
 
     if (warp_id == 0) {
-        float block_w = (lane_id < kWarps) ? s_warp_w[lane_id] : 0.0f;
-        block_w       = warpReduceSum(block_w);
-        if (lane_id == 0 && block_w > 0.0f) {
-            atomicAdd(out_weight_sum, block_w);
+        float block_weight = (lane_id < kWarps) ? shared_warp_weight[lane_id] : 0.0f;
+        block_weight       = warpReduceSum(block_weight);
+        if (lane_id == 0 && block_weight > 0.0f) {
+            atomicAdd(out_weight_sum, block_weight);
         }
     }
 }
@@ -210,93 +214,99 @@ __global__ void packWeightedPointsKernel(
 // Core 2D Pose-Tiled evaluation body shared between Host-centered and Device-centered launches.
 __device__ __forceinline__ void evaluatePoseTile2DBody(
     const EdfQueryParams& edf,
-    const float4* __restrict__ weighted_pts,
+    const float4* __restrict__ weighted_points,
     int num_points,
     const float* __restrict__ d_weight_sum,
     const Pose6D& center,
     const GridAxes6D& axes,
     int total_poses,
-    float max_dist_thresh,
-    float4* s_pts,
+    float max_dist_thresh_m,
+    float4* shared_points,
     float* __restrict__ out_costs
 )
 {
-    const int pose_idx    = blockIdx.x * kPoseBlockThreads + threadIdx.x;
-    const bool valid_pose = (pose_idx < total_poses);
+    const int pose_index  = blockIdx.x * kPoseBlockThreads + threadIdx.x;
+    const bool valid_pose = (pose_index < total_poses);
 
-    const float total_w = *d_weight_sum;
-    if (num_points <= 0 || total_w <= 1e-6f) {
+    const float total_weight = *d_weight_sum;
+    if (num_points <= 0 || total_weight <= 1e-6f) {
         if (blockIdx.y == 0 && valid_pose) {
-            out_costs[pose_idx] = max_dist_thresh;
+            out_costs[pose_index] = max_dist_thresh_m;
         }
         return;
     }
 
-    const int pts_per_split = (num_points + gridDim.y - 1) / gridDim.y;
-    const int pt_begin      = blockIdx.y * pts_per_split;
-    const int pt_end        = min(num_points, pt_begin + pts_per_split);
-    if (pt_begin >= pt_end) return;
+    const int points_per_split = (num_points + gridDim.y - 1) / gridDim.y;
+    const int point_begin      = blockIdx.y * points_per_split;
+    const int point_end        = min(num_points, point_begin + points_per_split);
+    if (point_begin >= point_end) return;
 
-    RigidTransform3D tf{};
+    RigidTransform3D grid_transform{};
     if (valid_pose) {
-        tf = RigidTransform3D::fromPoseToEdfGrid(axes.indexToPose(center, pose_idx), edf);
+        grid_transform =
+            RigidTransform3D::fromPoseToEdfGrid(axes.indexToPose(center, pose_index), edf);
     }
 
-    const float norm_thresh = max_dist_thresh * edf.inv_max_dist;
-    float cost              = 0.0f;
-    for (int base = pt_begin; base < pt_end; base += kPointTileSize) {
-        const int count = min(kPointTileSize, pt_end - base);
-        for (int k = threadIdx.x; k < count; k += kPoseBlockThreads) {
-            s_pts[k] = weighted_pts[base + k];
+    const float normalized_thresh = max_dist_thresh_m * edf.inv_max_dist;
+    float cost_sum                = 0.0f;
+    for (int tile_begin = point_begin; tile_begin < point_end; tile_begin += kPointTileSize) {
+        const int tile_count = min(kPointTileSize, point_end - tile_begin);
+        for (int k = threadIdx.x; k < tile_count; k += kPoseBlockThreads) {
+            shared_points[k] = weighted_points[tile_begin + k];
         }
         __syncthreads();
 
         if (valid_pose) {
 #pragma unroll 8
-            for (int k = 0; k < count; ++k) {
-                const float4 pt = s_pts[k];
-                const float gx  = tf.r00 * pt.x + tf.r01 * pt.y + tf.r02 * pt.z + tf.tx;
-                const float gy  = tf.r10 * pt.x + tf.r11 * pt.y + tf.r12 * pt.z + tf.ty;
-                const float gz  = tf.r20 * pt.x + tf.r21 * pt.y + tf.r22 * pt.z + tf.tz;
-                cost += pt.w * fminf(tex3D<float>(edf.texture, gx, gy, gz), norm_thresh);
+            for (int k = 0; k < tile_count; ++k) {
+                const float4 point = shared_points[k];
+                const float grid_x = grid_transform.r00 * point.x + grid_transform.r01 * point.y +
+                                     grid_transform.r02 * point.z + grid_transform.tx;
+                const float grid_y = grid_transform.r10 * point.x + grid_transform.r11 * point.y +
+                                     grid_transform.r12 * point.z + grid_transform.ty;
+                const float grid_z = grid_transform.r20 * point.x + grid_transform.r21 * point.y +
+                                     grid_transform.r22 * point.z + grid_transform.tz;
+                cost_sum +=
+                    point.w *
+                    fminf(tex3D<float>(edf.texture, grid_x, grid_y, grid_z), normalized_thresh);
             }
         }
         __syncthreads();
     }
 
     if (valid_pose) {
-        const float normalized_cost = (cost * edf.max_dist) / total_w;
+        const float normalized_cost = (cost_sum * edf.max_dist) / total_weight;
         if (gridDim.y == 1) {
-            out_costs[pose_idx] = normalized_cost;
+            out_costs[pose_index] = normalized_cost;
         } else {
-            atomicAdd(&out_costs[pose_idx], normalized_cost);
+            atomicAdd(&out_costs[pose_index], normalized_cost);
         }
     }
 }
 
 __global__ void evaluateGrid2DKernel(
     EdfQueryParams edf,
-    const float4* __restrict__ weighted_pts,
+    const float4* __restrict__ weighted_points,
     int num_points,
     const float* __restrict__ d_weight_sum,
     Pose6D center,
     GridAxes6D axes,
     int total_poses,
-    float max_dist_thresh,
+    float max_dist_thresh_m,
     float* __restrict__ out_costs
 )
 {
-    __shared__ float4 s_pts[kPointTileSize];
+    __shared__ float4 shared_points[kPointTileSize];
     evaluatePoseTile2DBody(
         edf,
-        weighted_pts,
+        weighted_points,
         num_points,
         d_weight_sum,
         center,
         axes,
         total_poses,
-        max_dist_thresh,
-        s_pts,
+        max_dist_thresh_m,
+        shared_points,
         out_costs
     );
 }
@@ -305,7 +315,7 @@ __global__ void initPipelineStateKernel(
     DevicePipelineState* state,
     Pose6D initial_pose,
     float initial_cost,
-    const float4* full_pts,
+    const float4* full_points,
     int num_points,
     const float* full_weight_sum
 )
@@ -313,7 +323,7 @@ __global__ void initPipelineStateKernel(
     state->pose              = initial_pose;
     state->cost              = initial_cost;
     state->inlier_count      = num_points;
-    state->active_pts        = full_pts;
+    state->active_points     = full_points;
     state->active_count      = num_points;
     state->active_weight_sum = full_weight_sum;
 }
@@ -323,21 +333,21 @@ __global__ void evaluateDeviceCenteredGrid2DKernel(
     const DevicePipelineState* __restrict__ state,
     GridAxes6D axes,
     int total_poses,
-    float max_dist_thresh,
+    float max_dist_thresh_m,
     float* __restrict__ out_costs
 )
 {
-    __shared__ float4 s_pts[kPointTileSize];
+    __shared__ float4 shared_points[kPointTileSize];
     evaluatePoseTile2DBody(
         edf,
-        state->active_pts,
+        state->active_points,
         state->active_count,
         state->active_weight_sum,
         state->pose,
         axes,
         total_poses,
-        max_dist_thresh,
-        s_pts,
+        max_dist_thresh_m,
+        shared_points,
         out_costs
     );
 }
@@ -353,108 +363,111 @@ __global__ void selectBestDevicePoseKernel(
 {
     constexpr int kThreads = 256;
     constexpr int kWarps   = kThreads / kWarpSize;
-    __shared__ float s_val[kWarps];
-    __shared__ int s_idx[kWarps];
+    __shared__ float shared_best_cost[kWarps];
+    __shared__ int shared_best_index[kWarps];
 
-    const int tid     = threadIdx.x;
-    const int lane_id = tid & (kWarpSize - 1);
-    const int warp_id = tid >> 5;
+    const int thread_id = threadIdx.x;
+    const int lane_id   = thread_id & (kWarpSize - 1);
+    const int warp_id   = thread_id >> 5;
 
-    float best_val = 1e30f;
-    int best_idx   = 0;
-    for (int i = tid; i < total_poses; i += kThreads) {
-        const float v = costs[i];
-        if (v < best_val) {
-            best_val = v;
-            best_idx = i;
+    float best_cost = 1e30f;
+    int best_index  = 0;
+    for (int i = thread_id; i < total_poses; i += kThreads) {
+        const float candidate_cost = costs[i];
+        if (candidate_cost < best_cost) {
+            best_cost  = candidate_cost;
+            best_index = i;
         }
     }
 
     for (int offset = kWarpSize >> 1; offset > 0; offset >>= 1) {
-        const float other_v = __shfl_down_sync(0xffffffffu, best_val, offset);
-        const int other_i   = __shfl_down_sync(0xffffffffu, best_idx, offset);
-        if (other_v < best_val || (other_v == best_val && other_i < best_idx)) {
-            best_val = other_v;
-            best_idx = other_i;
+        const float other_cost = __shfl_down_sync(0xffffffffu, best_cost, offset);
+        const int other_index  = __shfl_down_sync(0xffffffffu, best_index, offset);
+        if (other_cost < best_cost || (other_cost == best_cost && other_index < best_index)) {
+            best_cost  = other_cost;
+            best_index = other_index;
         }
     }
     if (lane_id == 0) {
-        s_val[warp_id] = best_val;
-        s_idx[warp_id] = best_idx;
+        shared_best_cost[warp_id]  = best_cost;
+        shared_best_index[warp_id] = best_index;
     }
     __syncthreads();
 
     if (warp_id == 0) {
-        best_val = (lane_id < kWarps) ? s_val[lane_id] : 1e30f;
-        best_idx = (lane_id < kWarps) ? s_idx[lane_id] : 0;
+        best_cost  = (lane_id < kWarps) ? shared_best_cost[lane_id] : 1e30f;
+        best_index = (lane_id < kWarps) ? shared_best_index[lane_id] : 0;
         for (int offset = kWarpSize >> 1; offset > 0; offset >>= 1) {
-            const float other_v = __shfl_down_sync(0xffffffffu, best_val, offset);
-            const int other_i   = __shfl_down_sync(0xffffffffu, best_idx, offset);
-            if (other_v < best_val || (other_v == best_val && other_i < best_idx)) {
-                best_val = other_v;
-                best_idx = other_i;
+            const float other_cost = __shfl_down_sync(0xffffffffu, best_cost, offset);
+            const int other_index  = __shfl_down_sync(0xffffffffu, best_index, offset);
+            if (other_cost < best_cost || (other_cost == best_cost && other_index < best_index)) {
+                best_cost  = other_cost;
+                best_index = other_index;
             }
         }
         if (lane_id == 0) {
-            Pose6D next = axes.indexToPose(state->pose, best_idx);
-            next.yaw    = normalizeAngleDevice(next.yaw);
-            state->pose = next;
-            state->cost = best_val;
+            Pose6D next_pose = axes.indexToPose(state->pose, best_index);
+            next_pose.yaw    = normalizeAngleDevice(next_pose.yaw);
+            state->pose      = next_pose;
+            state->cost      = best_cost;
         }
     }
 }
 
 __global__ void filterInliersAtDevicePoseKernel(
     EdfQueryParams edf,
-    const float4* __restrict__ full_pts,
+    const float4* __restrict__ full_points,
     int num_points,
     const DevicePipelineState* __restrict__ state,
-    float gate_dist,
-    float4* __restrict__ out_inliers_f4,
-    int max_out,
-    int* __restrict__ out_count,
+    float gate_dist_m,
+    float4* __restrict__ out_inlier_points,
+    int max_out_points,
+    int* __restrict__ out_inlier_count,
     float* __restrict__ out_weight_sum
 )
 {
     constexpr int kWarps = kPackThreads / kWarpSize;
-    __shared__ RigidTransform3D s_tf;
-    __shared__ float s_warp_w[kWarps];
+    __shared__ RigidTransform3D shared_transform;
+    __shared__ float shared_warp_weight[kWarps];
 
     if (threadIdx.x == 0) {
-        s_tf = RigidTransform3D::fromPoseToEdfGrid(state->pose, edf);
+        shared_transform = RigidTransform3D::fromPoseToEdfGrid(state->pose, edf);
     }
     __syncthreads();
 
-    const RigidTransform3D tf = s_tf;
-    const float norm_gate     = gate_dist * edf.inv_max_dist;
-    const int i               = blockIdx.x * blockDim.x + threadIdx.x;
-    const int lane_id         = threadIdx.x & (kWarpSize - 1);
-    const int warp_id         = threadIdx.x >> 5;
+    const RigidTransform3D grid_transform = shared_transform;
+    const float normalized_gate           = gate_dist_m * edf.inv_max_dist;
+    const int point_index                 = blockIdx.x * blockDim.x + threadIdx.x;
+    const int lane_id                     = threadIdx.x & (kWarpSize - 1);
+    const int warp_id                     = threadIdx.x >> 5;
 
-    float accepted_w = 0.0f;
-    if (i < num_points) {
-        const float4 pt = full_pts[i];
-        const float gx  = tf.r00 * pt.x + tf.r01 * pt.y + tf.r02 * pt.z + tf.tx;
-        const float gy  = tf.r10 * pt.x + tf.r11 * pt.y + tf.r12 * pt.z + tf.ty;
-        const float gz  = tf.r20 * pt.x + tf.r21 * pt.y + tf.r22 * pt.z + tf.tz;
-        if (tex3D<float>(edf.texture, gx, gy, gz) <= norm_gate) {
-            const int idx = atomicAdd(out_count, 1);
-            if (idx < max_out) {
-                out_inliers_f4[idx] = pt;
-                accepted_w          = pt.w;
+    float accepted_weight = 0.0f;
+    if (point_index < num_points) {
+        const float4 point = full_points[point_index];
+        const float grid_x = grid_transform.r00 * point.x + grid_transform.r01 * point.y +
+                             grid_transform.r02 * point.z + grid_transform.tx;
+        const float grid_y = grid_transform.r10 * point.x + grid_transform.r11 * point.y +
+                             grid_transform.r12 * point.z + grid_transform.ty;
+        const float grid_z = grid_transform.r20 * point.x + grid_transform.r21 * point.y +
+                             grid_transform.r22 * point.z + grid_transform.tz;
+        if (tex3D<float>(edf.texture, grid_x, grid_y, grid_z) <= normalized_gate) {
+            const int write_index = atomicAdd(out_inlier_count, 1);
+            if (write_index < max_out_points) {
+                out_inlier_points[write_index] = point;
+                accepted_weight                = point.w;
             }
         }
     }
 
-    accepted_w = warpReduceSum(accepted_w);
-    if (lane_id == 0) s_warp_w[warp_id] = accepted_w;
+    accepted_weight = warpReduceSum(accepted_weight);
+    if (lane_id == 0) shared_warp_weight[warp_id] = accepted_weight;
     __syncthreads();
 
     if (warp_id == 0) {
-        float block_w = (lane_id < kWarps) ? s_warp_w[lane_id] : 0.0f;
-        block_w       = warpReduceSum(block_w);
-        if (lane_id == 0 && block_w > 0.0f) {
-            atomicAdd(out_weight_sum, block_w);
+        float block_weight = (lane_id < kWarps) ? shared_warp_weight[lane_id] : 0.0f;
+        block_weight       = warpReduceSum(block_weight);
+        if (lane_id == 0 && block_weight > 0.0f) {
+            atomicAdd(out_weight_sum, block_weight);
         }
     }
 }
@@ -462,40 +475,36 @@ __global__ void filterInliersAtDevicePoseKernel(
 __global__ void commitInlierGateKernel(
     DevicePipelineState* __restrict__ state,
     const int* __restrict__ d_inlier_count,
-    int max_out,
+    int max_out_points,
     int min_inliers,
-    const float4* inliers_f4,
-    const float* inlier_weight_sum,
-    PipelineResult* __restrict__ d_out_snapshot
+    const float4* inlier_points,
+    const float* inlier_weight_sum
 )
 {
-    const int n_in      = min(*d_inlier_count, max_out);
-    state->inlier_count = n_in;
-    if (n_in >= min_inliers) {
-        state->active_pts        = inliers_f4;
-        state->active_count      = n_in;
+    const int inlier_count = min(*d_inlier_count, max_out_points);
+    state->inlier_count    = inlier_count;
+    if (inlier_count >= min_inliers) {
+        state->active_points     = inlier_points;
+        state->active_count      = inlier_count;
         state->active_weight_sum = inlier_weight_sum;
-    }
-    if (d_out_snapshot) {
-        d_out_snapshot->inlier_count = n_in;
     }
 }
 
 __global__ void exportPipelineResultKernel(
-    const DevicePipelineState* __restrict__ state, PipelineResult* __restrict__ out_res
+    const DevicePipelineState* __restrict__ state, PipelineResult* __restrict__ out_result
 )
 {
-    out_res->pose         = state->pose;
-    out_res->cost         = state->cost;
-    out_res->inlier_count = state->inlier_count;
+    out_result->pose         = state->pose;
+    out_result->cost         = state->cost;
+    out_result->inlier_count = state->inlier_count;
 }
 
 int choosePointSplits(int pose_blocks, int active_points)
 {
     if (pose_blocks >= kTargetGpuBlocks || active_points <= 256) return 1;
-    const int max_by_pts = std::max(1, active_points / 256);
-    const int needed     = std::max(1, kTargetGpuBlocks / std::max(1, pose_blocks));
-    return std::min(needed, max_by_pts);
+    const int max_splits_by_points = std::max(1, active_points / 256);
+    const int needed_splits        = std::max(1, kTargetGpuBlocks / std::max(1, pose_blocks));
+    return std::min(needed_splits, max_splits_by_points);
 }
 
 }  // namespace
@@ -504,20 +513,23 @@ GridEvaluator::GridEvaluator(cudaStream_t stream) : stream_(stream)
 {
     d_inlier_count_.allocate(1);
     d_weight_sums_.allocate(2);
-    d_argmin_out_.allocate(sizeof(cub::KeyValuePair<int, float>));
-    h_argmin_pinned_.allocate(sizeof(cub::KeyValuePair<int, float>));
+    d_argmin_result_.allocate(sizeof(cub::KeyValuePair<int, float>));
+    h_argmin_result_.allocate(sizeof(cub::KeyValuePair<int, float>));
     d_pipeline_state_.allocate(sizeof(DevicePipelineState) + sizeof(PipelineResult));
     h_pipeline_result_.allocate(sizeof(PipelineResult));
 }
 
 bool GridEvaluator::ensurePointCapacity(int num_points)
 {
-    const std::size_t req = static_cast<std::size_t>(std::max(1, num_points));
-    if (req > d_weighted_pts_.capacity()) {
-        const std::size_t next = std::max<std::size_t>(
-            req, std::max<std::size_t>(16384, d_weighted_pts_.capacity() * 2)
+    const std::size_t required_points = static_cast<std::size_t>(std::max(1, num_points));
+    if (required_points > d_weighted_points_.capacity()) {
+        const std::size_t new_capacity = std::max<std::size_t>(
+            required_points, std::max<std::size_t>(16384, d_weighted_points_.capacity() * 2)
         );
-        if (!d_weighted_pts_.allocate(next) || !d_inliers_f4_.allocate(next)) return false;
+        if (!d_weighted_points_.allocate(new_capacity) ||
+            !d_inlier_points_.allocate(new_capacity)) {
+            return false;
+        }
     }
     return true;
 }
@@ -526,25 +538,25 @@ bool GridEvaluator::ensureCostCapacity(int num_candidates)
 {
     if (static_cast<std::size_t>(num_candidates) <= d_costs_.capacity()) return true;
 
-    const std::size_t next_cap =
+    const std::size_t new_cost_capacity =
         std::max<std::size_t>(num_candidates, std::max<std::size_t>(1024, d_costs_.capacity() * 2));
-    if (!d_costs_.allocate(next_cap)) return false;
+    if (!d_costs_.allocate(new_cost_capacity)) return false;
 
     std::size_t required_temp_bytes = 0;
     cub::DeviceReduce::ArgMin(
         nullptr,
         required_temp_bytes,
         d_costs_.data(),
-        reinterpret_cast<cub::KeyValuePair<int, float>*>(d_argmin_out_.data()),
-        static_cast<int>(next_cap),
+        reinterpret_cast<cub::KeyValuePair<int, float>*>(d_argmin_result_.data()),
+        static_cast<int>(new_cost_capacity),
         stream_
     );
     return d_argmin_temp_.reserve(required_temp_bytes);
 }
 
-Pose6D GridEvaluator::indexToPose(const GridSpec& spec, int idx)
+Pose6D GridEvaluator::indexToPose(const GridSpec& spec, int flat_index)
 {
-    return buildGridAxes6D(spec).indexToPose(spec.center, idx);
+    return buildGridAxes6D(spec).indexToPose(spec.center, flat_index);
 }
 
 bool GridEvaluator::evaluate(
@@ -558,80 +570,89 @@ bool GridEvaluator::evaluate(
 )
 {
     if (!edf.valid() || num_points <= 0) return false;
-    const GridAxes6D axes      = buildGridAxes6D(spec);
-    const std::int64_t total64 = axes.total();
-    if (total64 <= 0 || total64 > std::numeric_limits<int>::max()) return false;
-    const int total = static_cast<int>(total64);
+    const GridAxes6D axes            = buildGridAxes6D(spec);
+    const std::int64_t total_poses64 = axes.total();
+    if (total_poses64 <= 0 || total_poses64 > std::numeric_limits<int>::max()) return false;
+    const int total_poses = static_cast<int>(total_poses64);
 
     const int stride      = std::max(1, spec.point_stride);
     const int num_sampled = (num_points + stride - 1) / stride;
     if (num_sampled <= 0) return false;
 
-    if (!ensureCostCapacity(total) || !ensurePointCapacity(num_sampled)) return false;
+    if (!ensureCostCapacity(total_poses) || !ensurePointCapacity(num_sampled)) return false;
 
-    const float inv_r0_sq = (spec.distance_weight_r0_m > 1e-4f)
-                                ? (1.0f / (spec.distance_weight_r0_m * spec.distance_weight_r0_m))
-                                : 0.0f;
+    const float inv_weight_r0_sq =
+        (spec.distance_weight_r0_m > 1e-4f)
+            ? (1.0f / (spec.distance_weight_r0_m * spec.distance_weight_r0_m))
+            : 0.0f;
 
     cudaMemsetAsync(d_weight_sums_.data(), 0, sizeof(float), stream_);
     const int pack_blocks = (num_sampled + kPackThreads - 1) / kPackThreads;
     packWeightedPointsKernel<<<pack_blocks, kPackThreads, 0, stream_>>>(
-        d_points, num_sampled, stride, inv_r0_sq, d_weighted_pts_.data(), d_weight_sums_.data()
+        d_points,
+        num_sampled,
+        stride,
+        inv_weight_r0_sq,
+        d_weighted_points_.data(),
+        d_weight_sums_.data()
     );
 
-    const int pose_blocks  = (total + kPoseBlockThreads - 1) / kPoseBlockThreads;
+    const int pose_blocks  = (total_poses + kPoseBlockThreads - 1) / kPoseBlockThreads;
     const int point_splits = choosePointSplits(pose_blocks, num_sampled);
     if (point_splits > 1) {
         cudaMemsetAsync(
-            d_costs_.data(), 0, static_cast<std::size_t>(total) * sizeof(float), stream_
+            d_costs_.data(), 0, static_cast<std::size_t>(total_poses) * sizeof(float), stream_
         );
     }
 
     evaluateGrid2DKernel<<<dim3(pose_blocks, point_splits), kPoseBlockThreads, 0, stream_>>>(
         makeEdfQueryParams(edf),
-        d_weighted_pts_.data(),
+        d_weighted_points_.data(),
         num_sampled,
         d_weight_sums_.data(),
         spec.center,
         axes,
-        total,
+        total_poses,
         spec.max_dist_thresh_m,
         d_costs_.data()
     );
 
     if (out_all_costs) {
-        out_all_costs->resize(static_cast<std::size_t>(total));
+        out_all_costs->resize(static_cast<std::size_t>(total_poses));
         cudaMemcpyAsync(
             out_all_costs->data(),
             d_costs_.data(),
-            static_cast<std::size_t>(total) * sizeof(float),
+            static_cast<std::size_t>(total_poses) * sizeof(float),
             cudaMemcpyDeviceToHost,
             stream_
         );
     }
 
-    auto* d_result     = reinterpret_cast<cub::KeyValuePair<int, float>*>(d_argmin_out_.data());
-    std::size_t temp_b = d_argmin_temp_.capacity();
+    auto* d_argmin_pair = reinterpret_cast<cub::KeyValuePair<int, float>*>(d_argmin_result_.data());
+    std::size_t temp_bytes = d_argmin_temp_.capacity();
     cub::DeviceReduce::ArgMin(
-        d_argmin_temp_.data(), temp_b, d_costs_.data(), d_result, total, stream_
+        d_argmin_temp_.data(), temp_bytes, d_costs_.data(), d_argmin_pair, total_poses, stream_
     );
 
     cudaMemcpyAsync(
-        h_argmin_pinned_.data(),
-        d_result,
+        h_argmin_result_.data(),
+        d_argmin_pair,
         sizeof(cub::KeyValuePair<int, float>),
         cudaMemcpyDeviceToHost,
         stream_
     );
     if (cudaStreamSynchronize(stream_) != cudaSuccess) return false;
 
-    const auto& h_res =
-        *reinterpret_cast<const cub::KeyValuePair<int, float>*>(h_argmin_pinned_.data());
-    if (h_res.key < 0 || h_res.key >= total || !std::isfinite(h_res.value)) return false;
+    const auto& argmin_result =
+        *reinterpret_cast<const cub::KeyValuePair<int, float>*>(h_argmin_result_.data());
+    if (argmin_result.key < 0 || argmin_result.key >= total_poses ||
+        !std::isfinite(argmin_result.value)) {
+        return false;
+    }
 
-    out_best_pose     = axes.indexToPose(spec.center, h_res.key);
+    out_best_pose     = axes.indexToPose(spec.center, argmin_result.key);
     out_best_pose.yaw = normalizeAngle(out_best_pose.yaw);
-    out_best_cost     = h_res.value;
+    out_best_cost     = argmin_result.value;
     return true;
 }
 
@@ -647,14 +668,14 @@ bool GridEvaluator::beginPipeline(
     if (!ensurePointCapacity(num_points)) return false;
     pipeline_max_points_ = num_points;
 
-    const float inv_r0_sq = (distance_weight_r0_m > 1e-4f)
-                                ? (1.0f / (distance_weight_r0_m * distance_weight_r0_m))
-                                : 0.0f;
+    const float inv_weight_r0_sq = (distance_weight_r0_m > 1e-4f)
+                                       ? (1.0f / (distance_weight_r0_m * distance_weight_r0_m))
+                                       : 0.0f;
 
     cudaMemsetAsync(d_weight_sums_.data(), 0, sizeof(float), stream_);
     const int pack_blocks = (num_points + kPackThreads - 1) / kPackThreads;
     packWeightedPointsKernel<<<pack_blocks, kPackThreads, 0, stream_>>>(
-        d_points, num_points, 1, inv_r0_sq, d_weighted_pts_.data(), d_weight_sums_.data()
+        d_points, num_points, 1, inv_weight_r0_sq, d_weighted_points_.data(), d_weight_sums_.data()
     );
 
     auto* d_state = reinterpret_cast<DevicePipelineState*>(d_pipeline_state_.data());
@@ -662,7 +683,7 @@ bool GridEvaluator::beginPipeline(
         d_state,
         initial_pose,
         initial_cost,
-        d_weighted_pts_.data(),
+        d_weighted_points_.data(),
         num_points,
         d_weight_sums_.data()
     );
@@ -672,18 +693,18 @@ bool GridEvaluator::beginPipeline(
 bool GridEvaluator::enqueueStage(const EdfTexture& edf, const GridSpec& relative_spec)
 {
     if (!edf.valid() || pipeline_max_points_ <= 0) return false;
-    const GridAxes6D axes      = buildGridAxes6D(relative_spec);
-    const std::int64_t total64 = axes.total();
-    if (total64 <= 0 || total64 > std::numeric_limits<int>::max()) return false;
-    const int total = static_cast<int>(total64);
+    const GridAxes6D axes            = buildGridAxes6D(relative_spec);
+    const std::int64_t total_poses64 = axes.total();
+    if (total_poses64 <= 0 || total_poses64 > std::numeric_limits<int>::max()) return false;
+    const int total_poses = static_cast<int>(total_poses64);
 
-    if (!ensureCostCapacity(total)) return false;
+    if (!ensureCostCapacity(total_poses)) return false;
 
-    const int pose_blocks  = (total + kPoseBlockThreads - 1) / kPoseBlockThreads;
+    const int pose_blocks  = (total_poses + kPoseBlockThreads - 1) / kPoseBlockThreads;
     const int point_splits = choosePointSplits(pose_blocks, pipeline_max_points_);
     if (point_splits > 1) {
         cudaMemsetAsync(
-            d_costs_.data(), 0, static_cast<std::size_t>(total) * sizeof(float), stream_
+            d_costs_.data(), 0, static_cast<std::size_t>(total_poses) * sizeof(float), stream_
         );
     }
 
@@ -696,11 +717,11 @@ bool GridEvaluator::enqueueStage(const EdfTexture& edf, const GridSpec& relative
         makeEdfQueryParams(edf),
         d_state,
         axes,
-        total,
+        total_poses,
         relative_spec.max_dist_thresh_m,
         d_costs_.data()
     );
-    selectBestDevicePoseKernel<<<1, 256, 0, stream_>>>(d_costs_.data(), total, axes, d_state);
+    selectBestDevicePoseKernel<<<1, 256, 0, stream_>>>(d_costs_.data(), total_poses, axes, d_state);
     return true;
 }
 
@@ -711,28 +732,27 @@ bool GridEvaluator::enqueueInlierGate(const EdfTexture& edf, float gate_dist_m, 
     cudaMemsetAsync(d_inlier_count_.data(), 0, sizeof(int), stream_);
     cudaMemsetAsync(d_weight_sums_.data() + 1, 0, sizeof(float), stream_);
 
-    auto* d_state     = reinterpret_cast<DevicePipelineState*>(d_pipeline_state_.data());
-    const int max_out = static_cast<int>(d_inliers_f4_.capacity());
-    const int blocks  = (pipeline_max_points_ + kPackThreads - 1) / kPackThreads;
+    auto* d_state            = reinterpret_cast<DevicePipelineState*>(d_pipeline_state_.data());
+    const int max_out_points = static_cast<int>(d_inlier_points_.capacity());
+    const int blocks         = (pipeline_max_points_ + kPackThreads - 1) / kPackThreads;
     filterInliersAtDevicePoseKernel<<<blocks, kPackThreads, 0, stream_>>>(
         makeEdfQueryParams(edf),
-        d_weighted_pts_.data(),
+        d_weighted_points_.data(),
         pipeline_max_points_,
         d_state,
         gate_dist_m,
-        d_inliers_f4_.data(),
-        max_out,
+        d_inlier_points_.data(),
+        max_out_points,
         d_inlier_count_.data(),
         d_weight_sums_.data() + 1
     );
     commitInlierGateKernel<<<1, 1, 0, stream_>>>(
         d_state,
         d_inlier_count_.data(),
-        max_out,
+        max_out_points,
         min_inliers,
-        d_inliers_f4_.data(),
-        d_weight_sums_.data() + 1,
-        nullptr
+        d_inlier_points_.data(),
+        d_weight_sums_.data() + 1
     );
     return true;
 }
@@ -740,22 +760,27 @@ bool GridEvaluator::enqueueInlierGate(const EdfTexture& edf, float gate_dist_m, 
 bool GridEvaluator::finishPipeline(Pose6D& out_pose, float& out_cost, int& out_inlier_count)
 {
     auto* d_state = reinterpret_cast<const DevicePipelineState*>(d_pipeline_state_.data());
-    auto* d_result =
+    auto* d_pipeline_result =
         reinterpret_cast<PipelineResult*>(d_pipeline_state_.data() + sizeof(DevicePipelineState));
 
-    exportPipelineResultKernel<<<1, 1, 0, stream_>>>(d_state, d_result);
+    exportPipelineResultKernel<<<1, 1, 0, stream_>>>(d_state, d_pipeline_result);
     cudaMemcpyAsync(
-        h_pipeline_result_.data(), d_result, sizeof(PipelineResult), cudaMemcpyDeviceToHost, stream_
+        h_pipeline_result_.data(),
+        d_pipeline_result,
+        sizeof(PipelineResult),
+        cudaMemcpyDeviceToHost,
+        stream_
     );
     if (cudaStreamSynchronize(stream_) != cudaSuccess) return false;
 
-    const auto& res = *reinterpret_cast<const PipelineResult*>(h_pipeline_result_.data());
-    if (!std::isfinite(res.cost)) return false;
+    const auto& pipeline_result =
+        *reinterpret_cast<const PipelineResult*>(h_pipeline_result_.data());
+    if (!std::isfinite(pipeline_result.cost)) return false;
 
-    out_pose         = res.pose;
+    out_pose         = pipeline_result.pose;
     out_pose.yaw     = normalizeAngle(out_pose.yaw);
-    out_cost         = res.cost;
-    out_inlier_count = res.inlier_count;
+    out_cost         = pipeline_result.cost;
+    out_inlier_count = pipeline_result.inlier_count;
     return true;
 }
 

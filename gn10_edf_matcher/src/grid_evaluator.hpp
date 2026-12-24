@@ -85,7 +85,7 @@ public:
      */
     bool finishPipeline(Pose6D& out_pose, float& out_cost, int& out_inlier_count);
 
-    static Pose6D indexToPose(const GridSpec& spec, int idx);
+    static Pose6D indexToPose(const GridSpec& spec, int flat_index);
 
 private:
     bool ensureCostCapacity(int num_candidates);
@@ -95,12 +95,12 @@ private:
     int pipeline_max_points_{0};
 
     DeviceBuffer<float> d_costs_;
-    DeviceBuffer<std::uint8_t> d_argmin_out_;
-    PinnedHostBuffer<std::uint8_t> h_argmin_pinned_;
+    DeviceBuffer<std::uint8_t> d_argmin_result_;
+    PinnedHostBuffer<std::uint8_t> h_argmin_result_;
     DeviceBuffer<std::uint8_t> d_argmin_temp_;
 
-    DeviceBuffer<float4> d_weighted_pts_;
-    DeviceBuffer<float4> d_inliers_f4_;
+    DeviceBuffer<float4> d_weighted_points_;
+    DeviceBuffer<float4> d_inlier_points_;
     DeviceBuffer<float> d_weight_sums_;  // [0] = primary sum, [1] = gated inlier sum
     DeviceBuffer<int> d_inlier_count_;
 
