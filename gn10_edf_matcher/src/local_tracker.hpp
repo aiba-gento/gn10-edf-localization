@@ -19,11 +19,6 @@ public:
     /**
      * @brief Estimate the 6-DoF pose by matching a point cloud against the EDF.
      *
-     * Runs a coarse-to-fine grid search:
-     *   1. Auto-scaled coarse grid search around @p prior_pose.
-     *   2. Adaptive fallback search if the initial match is poor or invalid.
-     *   3. Multi-level alternating split-grid refinement.
-     *
      * @param evaluator GPU grid evaluator bound to the caller's CUDA stream.
      * @param edf Finest-level GPU EDF texture.
      * @param d_points Device pointer to preprocessed XYZ points (3 floats/pt).

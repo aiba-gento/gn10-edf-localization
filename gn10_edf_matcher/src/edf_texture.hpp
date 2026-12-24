@@ -18,7 +18,7 @@ public:
     EdfTexture& operator=(EdfTexture&& other) noexcept;
 
     /**
-     * @brief Upload a EDF volume to GPU 3D array and create a linear-filtered texture
+     * @brief Upload an EDF volume to GPU 3D array and create a linear-filtered texture
      * object.
      * @param metadata Grid dimensions, origin, resolution, and max distance.
      * @param data Pointer to X-major uint8 voxel data (size_x * size_y * size_z elements).

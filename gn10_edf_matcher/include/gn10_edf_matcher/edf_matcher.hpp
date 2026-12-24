@@ -29,7 +29,7 @@ public:
         const EdfMap& map,
         const Point3f* points,
         std::size_t count,
-        const GlobalSearchConfig& bounds,
+        const GlobalSearchConfig& search_config,
         const float* tf_base_sensor_3x4 = nullptr
     );
 

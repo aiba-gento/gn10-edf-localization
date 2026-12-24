@@ -79,7 +79,7 @@ MatchResult LocalTracker::track(
         current_pose.pitch = 0.0f;
     }
 
-    // Stage 1: Coarse parallel grid
+    // Coarse parallel grid
     GridSpec coarse_grid{};
     coarse_grid.center               = current_pose;
     coarse_grid.range_x_m            = coarse_range_xy_m;
@@ -103,7 +103,7 @@ MatchResult LocalTracker::track(
         return result;
     }
 
-    // Adaptive Fallback: compare UNGATED coarse costs before Fine gating
+    // Compare UNGATED coarse costs before Fine gating
     const float delta_x_m     = std::abs(best_coarse_pose.x - prior_pose.x);
     const float delta_y_m     = std::abs(best_coarse_pose.y - prior_pose.y);
     const float delta_yaw_rad = std::abs(normalizeAngle(best_coarse_pose.yaw - prior_pose.yaw));
