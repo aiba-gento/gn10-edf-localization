@@ -89,7 +89,7 @@ struct MatchResult {
     }
 };
 
-struct SearchBounds {
+struct GlobalSearchConfig {
     float min_x_m{-15.0f};
     float max_x_m{15.0f};
     float min_y_m{-15.0f};
