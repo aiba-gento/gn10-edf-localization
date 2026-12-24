@@ -20,6 +20,8 @@ add_library(edf_matcher SHARED
   src/edf_map.cpp
   src/edf_texture.cpp
   src/cloud_preprocessor.cu
+  src/grid_evaluator.cu
+  src/edf_matcher.cpp
 )
 
 target_include_directories(edf_matcher
