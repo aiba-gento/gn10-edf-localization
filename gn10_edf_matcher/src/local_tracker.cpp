@@ -72,16 +72,16 @@ MatchResult LocalTracker::track(
               )
             : 1;
 
-    Pose6D cur_pose = prior_pose;
-    float cur_cost  = std::numeric_limits<float>::max();
+    Pose6D current_pose = prior_pose;
+    float current_cost  = std::numeric_limits<float>::max();
     if (config_.dof_mode == DofMode::Mode3DoF) {
-        cur_pose.roll  = 0.0f;
-        cur_pose.pitch = 0.0f;
+        current_pose.roll  = 0.0f;
+        current_pose.pitch = 0.0f;
     }
 
     // Coarse parallel grid
     GridSpec coarse{};
-    coarse.center               = cur_pose;
+    coarse.center               = current_pose;
     coarse.range_x_m            = eff_range_xy;
     coarse.range_y_m            = eff_range_xy;
     coarse.step_xy_m            = eff_step_xy;
@@ -93,7 +93,7 @@ MatchResult LocalTracker::track(
     coarse.distance_weight_r0_m = config_.distance_weight_r0_m;
     coarse.point_stride         = stride;
 
-    Pose6D best_coarse     = cur_pose;
+    Pose6D best_coarse     = current_pose;
     float best_coarse_cost = std::numeric_limits<float>::max();
     bool ok = evaluator.evaluate(edf, d_points, num_points, coarse, best_coarse, best_coarse_cost);
     if (!ok) {
@@ -123,7 +123,7 @@ MatchResult LocalTracker::track(
         fb.step_z_m      = eff_step_z * kFallbackExpandZ;
         fb.range_z_m     = eff_range_z * kFallbackExpandZ;
 
-        Pose6D fb_pose = cur_pose;
+        Pose6D fb_pose = current_pose;
         float fb_cost  = std::numeric_limits<float>::max();
         if (evaluator.evaluate(edf, d_points, num_points, fb, fb_pose, fb_cost) &&
             fb_cost < best_coarse_cost) {
@@ -137,10 +137,10 @@ MatchResult LocalTracker::track(
     }
 
     // Zero-Sync GPU-Resident Alternating SplitGrid Cascade
-    cur_pose = best_coarse;
-    cur_cost = best_coarse_cost;
+    current_pose = best_coarse;
+    current_cost = best_coarse_cost;
     if (!evaluator.beginPipeline(
-            d_points, num_points, config_.distance_weight_r0_m, cur_pose, cur_cost
+            d_points, num_points, config_.distance_weight_r0_m, current_pose, current_cost
         )) {
         res.status = Status::MatchFailed;
         return res;
@@ -201,13 +201,13 @@ MatchResult LocalTracker::track(
 
     int n_inliers = num_points;
     if (ok) {
-        ok = evaluator.finishPipeline(cur_pose, cur_cost, n_inliers);
+        ok = evaluator.finishPipeline(current_pose, current_cost, n_inliers);
     }
 
     const auto t_end = std::chrono::steady_clock::now();
     res.match_ms     = std::chrono::duration<double, std::milli>(t_end - t_start).count();
-    res.pose         = cur_pose;
-    res.cost         = cur_cost;
+    res.pose         = current_pose;
+    res.cost         = current_cost;
     res.inlier_ratio = static_cast<float>(n_inliers) / static_cast<float>(std::max(1, num_points));
     res.status       = ok ? Status::Ok : Status::MatchFailed;
     return res;

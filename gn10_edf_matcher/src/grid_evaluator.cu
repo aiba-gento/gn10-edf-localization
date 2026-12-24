@@ -610,15 +610,15 @@ bool GridEvaluator::evaluate(
         );
     }
 
-    auto* d_res        = reinterpret_cast<cub::KeyValuePair<int, float>*>(d_argmin_out_.data());
+    auto* d_result     = reinterpret_cast<cub::KeyValuePair<int, float>*>(d_argmin_out_.data());
     std::size_t temp_b = d_argmin_temp_.capacity();
     cub::DeviceReduce::ArgMin(
-        d_argmin_temp_.data(), temp_b, d_costs_.data(), d_res, total, stream_
+        d_argmin_temp_.data(), temp_b, d_costs_.data(), d_result, total, stream_
     );
 
     cudaMemcpyAsync(
         h_argmin_pinned_.data(),
-        d_res,
+        d_result,
         sizeof(cub::KeyValuePair<int, float>),
         cudaMemcpyDeviceToHost,
         stream_
@@ -740,12 +740,12 @@ bool GridEvaluator::enqueueInlierGate(const EdfTexture& edf, float gate_dist_m, 
 bool GridEvaluator::finishPipeline(Pose6D& out_pose, float& out_cost, int& out_inlier_count)
 {
     auto* d_state = reinterpret_cast<const DevicePipelineState*>(d_pipeline_state_.data());
-    auto* d_res =
+    auto* d_result =
         reinterpret_cast<PipelineResult*>(d_pipeline_state_.data() + sizeof(DevicePipelineState));
 
-    exportPipelineResultKernel<<<1, 1, 0, stream_>>>(d_state, d_res);
+    exportPipelineResultKernel<<<1, 1, 0, stream_>>>(d_state, d_result);
     cudaMemcpyAsync(
-        h_pipeline_result_.data(), d_res, sizeof(PipelineResult), cudaMemcpyDeviceToHost, stream_
+        h_pipeline_result_.data(), d_result, sizeof(PipelineResult), cudaMemcpyDeviceToHost, stream_
     );
     if (cudaStreamSynchronize(stream_) != cudaSuccess) return false;
 
