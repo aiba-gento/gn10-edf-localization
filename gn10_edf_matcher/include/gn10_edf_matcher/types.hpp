@@ -58,12 +58,23 @@ struct PreprocessConfig {
 
 struct TrackConfig {
     DofMode dof_mode{DofMode::Mode6DoF};
-    // Distance decay w=1/(1+(r/r0)^2); <=0 disables [m]
+    // Distance decay w = 1 / (1 + (r / r0)^2); <= 0 disables [m]
     float distance_weight_r0_m{10.0f};
+    // Clipped L1 saturation threshold [m] (capped at edf.max_dist)
+    float max_dist_thresh_m{0.25f};
     // Post-Level-0 Fine Inlier Gating (Trimmed-EDF, Clipped L1)
     bool fine_inlier_gating{true};
-    // Cap Coarse points for Jetson real-time budget
+    // Cap Coarse points for real-time budget
     std::size_t coarse_max_points{4000};
+
+    // Coarse search half-ranges (grid step = range / half_steps)
+    float coarse_range_xy_m{0.36f};
+    float coarse_range_z_m{0.20f};
+    float coarse_range_yaw_rad{0.18f};
+    // Initial Roll/Pitch half-range for 6DoF fine cascade [rad]
+    float fine_range_rp_rad{0.06f};
+    // Number of fine refinement cascade levels (tune for GPU budget vs accuracy)
+    std::size_t fine_levels{3};
 };
 
 struct MatcherConfig {
