@@ -90,7 +90,11 @@ bool EdfTexture::upload(const EdfMetadata& metadata, const std::uint8_t* data, s
     tex_desc.addressMode[0]   = cudaAddressModeBorder;
     tex_desc.addressMode[1]   = cudaAddressModeBorder;
     tex_desc.addressMode[2]   = cudaAddressModeBorder;
-    tex_desc.filterMode       = cudaFilterModeLinear;         // Linear trianear
+    tex_desc.borderColor[0]   = 1.0f;
+    tex_desc.borderColor[1]   = 1.0f;
+    tex_desc.borderColor[2]   = 1.0f;
+    tex_desc.borderColor[3]   = 1.0f;
+    tex_desc.filterMode       = cudaFilterModeLinear;         // Trilinear interpolation
     tex_desc.readMode         = cudaReadModeNormalizedFloat;  // 0.0 - 1.0 normalized
     tex_desc.normalizedCoords = 0;
 
