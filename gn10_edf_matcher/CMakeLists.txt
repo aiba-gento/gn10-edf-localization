@@ -41,6 +41,44 @@ target_compile_options(edf_matcher PRIVATE
   $<$<COMPILE_LANGUAGE:CUDA>:-O3 --use_fast_math -Xcompiler=-Wno-pedantic>
 )
 
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+install(TARGETS edf_matcher
+  EXPORT gn10_edf_matcherTargets
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
+
+install(DIRECTORY include/
+  DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+
+install(EXPORT gn10_edf_matcherTargets
+  FILE gn10_edf_matcherTargets.cmake
+  NAMESPACE gn10_edf_matcher::
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/gn10_edf_matcher
+)
+
+configure_package_config_file(
+  ${CMAKE_CURRENT_SOURCE_DIR}/cmake/gn10_edf_matcherConfig.cmake.in
+  ${CMAKE_CURRENT_BINARY_DIR}/gn10_edf_matcherConfig.cmake
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/gn10_edf_matcher
+)
+
+write_basic_package_version_file(
+  ${CMAKE_CURRENT_BINARY_DIR}/gn10_edf_matcherConfigVersion.cmake
+  VERSION ${PROJECT_VERSION}
+  COMPATIBILITY SameMajorVersion
+)
+
+install(FILES
+  ${CMAKE_CURRENT_BINARY_DIR}/gn10_edf_matcherConfig.cmake
+  ${CMAKE_CURRENT_BINARY_DIR}/gn10_edf_matcherConfigVersion.cmake
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/gn10_edf_matcher
+)
+
 include(CTest)
 if(BUILD_TESTING)
   find_package(GTest REQUIRED)

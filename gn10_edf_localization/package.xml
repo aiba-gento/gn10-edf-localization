@@ -2,15 +2,22 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>gn10_edf_localization</name>
-  <version>0.0.0</version>
-  <description>Direct map-base_link 3D LiDAR localization via CUDA 3D EDF. Fast, simple, and odometry-free.</description>
+  <version>0.1.0</version>
+  <description>GPU-Accelerated Self-Localization Using Distance Field Grids and Simple-Scan LiDAR</description>
   <maintainer email="contact@gn10.org">Gento Aiba</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <test_depend>ament_lint_auto</test_depend>
-  <test_depend>ament_lint_common</test_depend>
+  <depend>gn10_motion_prior</depend>
+  <depend>gn10_edf_matcher</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_components</depend>
+  <depend>sensor_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>std_srvs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_ros</depend>
 
   <export>
     <build_type>ament_cmake</build_type>

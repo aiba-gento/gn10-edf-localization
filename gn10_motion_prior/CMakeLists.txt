@@ -19,6 +19,44 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   target_compile_options(motion_prior PRIVATE -O3 -Wall -Wextra -Wpedantic)
 endif()
 
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+install(TARGETS motion_prior
+  EXPORT gn10_motion_priorTargets
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
+
+install(DIRECTORY include/
+  DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+
+install(EXPORT gn10_motion_priorTargets
+  FILE gn10_motion_priorTargets.cmake
+  NAMESPACE gn10_motion_prior::
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/gn10_motion_prior
+)
+
+configure_package_config_file(
+  ${CMAKE_CURRENT_SOURCE_DIR}/cmake/gn10_motion_priorConfig.cmake.in
+  ${CMAKE_CURRENT_BINARY_DIR}/gn10_motion_priorConfig.cmake
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/gn10_motion_prior
+)
+
+write_basic_package_version_file(
+  ${CMAKE_CURRENT_BINARY_DIR}/gn10_motion_priorConfigVersion.cmake
+  VERSION ${PROJECT_VERSION}
+  COMPATIBILITY SameMajorVersion
+)
+
+install(FILES
+  ${CMAKE_CURRENT_BINARY_DIR}/gn10_motion_priorConfig.cmake
+  ${CMAKE_CURRENT_BINARY_DIR}/gn10_motion_priorConfigVersion.cmake
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/gn10_motion_prior
+)
+
 include(CTest)
 if(BUILD_TESTING)
   find_package(GTest REQUIRED)
