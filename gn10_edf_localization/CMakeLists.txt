@@ -46,7 +46,7 @@ ament_target_dependencies(localization_component
 )
 
 rclcpp_components_register_nodes(localization_component
-  "gn10::localization::LocalizationNode"
+  "gn10::edf_localization::LocalizationNode"
 )
 
 add_executable(localization_node
