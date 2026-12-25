@@ -23,6 +23,7 @@ add_library(edf_matcher SHARED
   src/grid_evaluator.cu
   src/edf_matcher.cpp
   src/local_tracker.cpp
+  src/global_searcher.cpp
 )
 
 target_include_directories(edf_matcher
