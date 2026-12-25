@@ -108,6 +108,8 @@ struct GlobalSearchConfig {
     float z_center_m{0.0f};
     float z_range_m{0.0f};
     float z_step_m{0.5f};
+    float roll_rad{0.0f};
+    float pitch_rad{0.0f};
     float step_xy_m{2.0f};
     float step_yaw_rad{0.15f};
     std::size_t top_k{8};

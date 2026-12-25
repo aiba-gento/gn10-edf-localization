@@ -1,9 +1,10 @@
-#include "cloud_preprocessor.hpp"
+#include <thrust/iterator/transform_iterator.h>
+#include <thrust/iterator/transform_output_iterator.h>
 
 #include <cub/device/device_radix_sort.cuh>
 #include <cub/device/device_reduce.cuh>
-#include <thrust/iterator/transform_iterator.h>
-#include <thrust/iterator/transform_output_iterator.h>
+
+#include "cloud_preprocessor.hpp"
 
 // CUDA 13 (CCCL 3.0+) removes cub::DiscardOutputIterator in favor of thrust::discard_iterator;
 // CUDA 12.6's cub::DeviceReduce::ReduceByKey requires value_type=void (cub::DiscardOutputIterator).
@@ -42,43 +43,8 @@ inline auto makeDiscardKeyIterator()
 #endif
 }
 
-// Row-major 3x4 rigid extrinsic transform (sensor_frame -> base_link).
-// Passed by value as a kernel argument so CUDA stores it in constant memory without extra VRAM allocation.
-struct SensorToBaseTransform {
-    float r00, r01, r02, tx;
-    float r10, r11, r12, ty;
-    float r20, r21, r22, tz;
-
-    static SensorToBaseTransform identity() noexcept
-    {
-        return SensorToBaseTransform{
-            1.0f, 0.0f, 0.0f, 0.0f,
-            0.0f, 1.0f, 0.0f, 0.0f,
-            0.0f, 0.0f, 1.0f, 0.0f,
-        };
-    }
-
-    static SensorToBaseTransform fromRowMajor3x4(const float* matrix_3x4) noexcept
-    {
-        if (!matrix_3x4) return identity();
-        return SensorToBaseTransform{
-            matrix_3x4[0], matrix_3x4[1], matrix_3x4[2],  matrix_3x4[3],
-            matrix_3x4[4], matrix_3x4[5], matrix_3x4[6],  matrix_3x4[7],
-            matrix_3x4[8], matrix_3x4[9], matrix_3x4[10], matrix_3x4[11],
-        };
-    }
-
-    __device__ __forceinline__ Point3f apply(const Point3f& sensor_point) const
-    {
-        return Point3f{
-            r00 * sensor_point.x + r01 * sensor_point.y + r02 * sensor_point.z + tx,
-            r10 * sensor_point.x + r11 * sensor_point.y + r12 * sensor_point.z + ty,
-            r20 * sensor_point.x + r21 * sensor_point.y + r22 * sensor_point.z + tz,
-        };
-    }
-};
-
-// Running sum of coordinates and point count within a single voxel for ReduceByKey centroid computation.
+// Running sum of coordinates and point count within a single voxel for ReduceByKey centroid
+// computation.
 struct alignas(16) VoxelAccumulator {
     float sum_x;
     float sum_y;
@@ -87,9 +53,8 @@ struct alignas(16) VoxelAccumulator {
 };
 
 struct SumVoxelAccumulators {
-    __host__ __device__ __forceinline__ VoxelAccumulator operator()(
-        const VoxelAccumulator& lhs, const VoxelAccumulator& rhs
-    ) const
+    __host__ __device__ __forceinline__ VoxelAccumulator
+    operator()(const VoxelAccumulator& lhs, const VoxelAccumulator& rhs) const
     {
         return VoxelAccumulator{
             lhs.sum_x + rhs.sum_x,
@@ -100,7 +65,8 @@ struct SumVoxelAccumulators {
     }
 };
 
-// Input transform functor for ReduceByKey: fetches a transformed point by its sorted index via RO cache.
+// Input transform functor for ReduceByKey: fetches a transformed point by its sorted index via RO
+// cache.
 struct FetchTransformedPointAsVoxel {
     const float4* transformed_points;
 
@@ -118,11 +84,13 @@ struct FetchTransformedPointAsVoxel {
     }
 };
 
-// Output transform functor for ReduceByKey: divides each voxel sum by its count to emit the centroid.
+// Output transform functor for ReduceByKey: divides each voxel sum by its count to emit the
+// centroid.
 struct FinalizeVoxelCentroid {
     int* d_has_invalid_run;
 
-    __host__ __device__ __forceinline__ Point3f operator()(const VoxelAccumulator& accumulator) const
+    __host__ __device__ __forceinline__ Point3f
+    operator()(const VoxelAccumulator& accumulator) const
     {
         if (accumulator.point_count > 0.0f) {
             const float inv_count = 1.0f / accumulator.point_count;
@@ -137,29 +105,15 @@ struct FinalizeVoxelCentroid {
     }
 };
 
-__device__ __forceinline__ bool filterAndTransformPoint(
-    const Point3f& sensor_point,
-    const SensorToBaseTransform& sensor_to_base,
-    float sensor_min_range_sq,
-    float range_max_sq,
-    Point3f& out_base_point
+__device__ __forceinline__ bool isValidPoint(
+    const Point3f& point, float sensor_min_range_sq, float range_max_sq
 )
 {
-    if (!isfinite(sensor_point.x) || !isfinite(sensor_point.y) || !isfinite(sensor_point.z)) {
+    if (!isfinite(point.x) || !isfinite(point.y) || !isfinite(point.z)) {
         return false;
     }
-
-    const float sensor_range_sq = sensor_point.x * sensor_point.x +
-                                  sensor_point.y * sensor_point.y +
-                                  sensor_point.z * sensor_point.z;
-    if (sensor_range_sq <= sensor_min_range_sq) return false;
-
-    out_base_point = sensor_to_base.apply(sensor_point);
-
-    const float range_sq = out_base_point.x * out_base_point.x +
-                           out_base_point.y * out_base_point.y +
-                           out_base_point.z * out_base_point.z;
-    return range_sq <= range_max_sq;
+    const float range_sq = point.x * point.x + point.y * point.y + point.z * point.z;
+    return (range_sq > sensor_min_range_sq) && (range_sq <= range_max_sq);
 }
 
 // Spread 10 bits into every 3rd bit of a 30-bit integer for 3D Morton Z-order interleaving.
@@ -186,17 +140,15 @@ __device__ __forceinline__ std::uint64_t dilate21BitsForMorton3D(std::uint64_t v
 }
 
 template <typename KeyT>
-__device__ __forceinline__ KeyT encodeMortonKey(
-    std::uint32_t voxel_x, std::uint32_t voxel_y, std::uint32_t voxel_z
-);
+__device__ __forceinline__ KeyT
+encodeMortonKey(std::uint32_t voxel_x, std::uint32_t voxel_y, std::uint32_t voxel_z);
 
 template <>
 __device__ __forceinline__ std::uint32_t encodeMortonKey<std::uint32_t>(
     std::uint32_t voxel_x, std::uint32_t voxel_y, std::uint32_t voxel_z
 )
 {
-    return dilate10BitsForMorton3D(voxel_x) |
-           (dilate10BitsForMorton3D(voxel_y) << 1) |
+    return dilate10BitsForMorton3D(voxel_x) | (dilate10BitsForMorton3D(voxel_y) << 1) |
            (dilate10BitsForMorton3D(voxel_z) << 2);
 }
 
@@ -205,8 +157,7 @@ __device__ __forceinline__ std::uint64_t encodeMortonKey<std::uint64_t>(
     std::uint32_t voxel_x, std::uint32_t voxel_y, std::uint32_t voxel_z
 )
 {
-    return dilate21BitsForMorton3D(voxel_x) |
-           (dilate21BitsForMorton3D(voxel_y) << 1) |
+    return dilate21BitsForMorton3D(voxel_x) | (dilate21BitsForMorton3D(voxel_y) << 1) |
            (dilate21BitsForMorton3D(voxel_z) << 2);
 }
 
@@ -214,7 +165,6 @@ template <typename KeyT>
 __global__ void encodeMortonPointsKernel(
     const Point3f* __restrict__ input_points,
     int num_points,
-    SensorToBaseTransform sensor_to_base,
     float range_max_sq,
     float sensor_min_range_sq,
     float inv_voxel_size,
@@ -233,28 +183,25 @@ __global__ void encodeMortonPointsKernel(
     }
     if (point_index >= num_points) return;
 
-    Point3f base_point{};
-    if (!filterAndTransformPoint(
-            input_points[point_index],
-            sensor_to_base,
-            sensor_min_range_sq,
-            range_max_sq,
-            base_point
-        )) {
+    const Point3f point = input_points[point_index];
+    if (!isValidPoint(point, sensor_min_range_sq, range_max_sq)) {
         out_keys[point_index]    = invalid_key;
         out_indices[point_index] = kInvalidPointIndex;
         return;
     }
 
-    const std::int32_t voxel_x = max(
-        0, min(max_biased_coord, static_cast<std::int32_t>(floorf(base_point.x * inv_voxel_size)) + coord_bias)
-    );
-    const std::int32_t voxel_y = max(
-        0, min(max_biased_coord, static_cast<std::int32_t>(floorf(base_point.y * inv_voxel_size)) + coord_bias)
-    );
-    const std::int32_t voxel_z = max(
-        0, min(max_biased_coord, static_cast<std::int32_t>(floorf(base_point.z * inv_voxel_size)) + coord_bias)
-    );
+    const std::int32_t voxel_x =
+        max(0,
+            min(max_biased_coord,
+                static_cast<std::int32_t>(floorf(point.x * inv_voxel_size)) + coord_bias));
+    const std::int32_t voxel_y =
+        max(0,
+            min(max_biased_coord,
+                static_cast<std::int32_t>(floorf(point.y * inv_voxel_size)) + coord_bias));
+    const std::int32_t voxel_z =
+        max(0,
+            min(max_biased_coord,
+                static_cast<std::int32_t>(floorf(point.z * inv_voxel_size)) + coord_bias));
 
     out_keys[point_index] = encodeMortonKey<KeyT>(
         static_cast<std::uint32_t>(voxel_x),
@@ -262,13 +209,12 @@ __global__ void encodeMortonPointsKernel(
         static_cast<std::uint32_t>(voxel_z)
     );
     out_indices[point_index]     = static_cast<std::uint32_t>(point_index);
-    out_transformed[point_index] = make_float4(base_point.x, base_point.y, base_point.z, 1.0f);
+    out_transformed[point_index] = make_float4(point.x, point.y, point.z, 1.0f);
 }
 
 __global__ void filterPointsWithoutVoxelizationKernel(
     const Point3f* __restrict__ input_points,
     int num_points,
-    SensorToBaseTransform sensor_to_base,
     float range_max_sq,
     float sensor_min_range_sq,
     float* __restrict__ out_points,
@@ -277,16 +223,12 @@ __global__ void filterPointsWithoutVoxelizationKernel(
 )
 {
     const int point_index = blockIdx.x * blockDim.x + threadIdx.x;
-    Point3f base_point{};
-    const bool valid =
-        (point_index < num_points) &&
-        filterAndTransformPoint(
-            input_points[point_index],
-            sensor_to_base,
-            sensor_min_range_sq,
-            range_max_sq,
-            base_point
-        );
+    Point3f point{};
+    bool valid = false;
+    if (point_index < num_points) {
+        point = input_points[point_index];
+        valid = isValidPoint(point, sensor_min_range_sq, range_max_sq);
+    }
 
     // Warp-aggregated atomicAdd: only 1 leader lane per warp touches out_count.
     // Safe because kThreadsPerBlock (256) is a multiple of 32 so all lanes reach __ballot_sync.
@@ -304,9 +246,9 @@ __global__ void filterPointsWithoutVoxelizationKernel(
     const int offset_in_warp = __popc(valid_mask & ((1U << lane_id) - 1U));
     const int output_index   = warp_base + offset_in_warp;
     if (output_index < max_points) {
-        out_points[output_index * 3 + 0] = base_point.x;
-        out_points[output_index * 3 + 1] = base_point.y;
-        out_points[output_index * 3 + 2] = base_point.z;
+        out_points[output_index * 3 + 0] = point.x;
+        out_points[output_index * 3 + 1] = point.y;
+        out_points[output_index * 3 + 2] = point.z;
     }
 }
 
@@ -372,8 +314,7 @@ bool CloudPreprocessor::ensureSortReduceWorkspace(int max_point_count)
 
     if (!d_keys_in_.reserve(capacity * sizeof(std::uint64_t)) ||
         !d_keys_sorted_.reserve(capacity * sizeof(std::uint64_t)) ||
-        !d_indices_in_.reserve(capacity) ||
-        !d_indices_sorted_.reserve(capacity) ||
+        !d_indices_in_.reserve(capacity) || !d_indices_sorted_.reserve(capacity) ||
         !d_transformed_.reserve(capacity)) {
         return false;
     }
@@ -444,7 +385,9 @@ bool CloudPreprocessor::ensureSortReduceWorkspace(int max_point_count)
         stream_
     );
 
-    if (!d_cub_temp_.reserve(std::max({sort64_bytes, reduce64_bytes, sort32_bytes, reduce32_bytes}))) {
+    if (!d_cub_temp_.reserve(
+            std::max({sort64_bytes, reduce64_bytes, sort32_bytes, reduce32_bytes})
+        )) {
         return false;
     }
     workspace_points_ = capacity;
@@ -454,7 +397,6 @@ bool CloudPreprocessor::ensureSortReduceWorkspace(int max_point_count)
 int CloudPreprocessor::process(
     const Point3f* points,
     std::size_t count,
-    const float* tf_base_sensor_3x4,
     const PreprocessConfig& config,
     float effective_voxel_size,
     double& out_ms,
@@ -464,7 +406,7 @@ int CloudPreprocessor::process(
     out_ms = 0.0;
     if (!points || count == 0) return 0;
 
-    const auto t_start = std::chrono::steady_clock::now();
+    const auto t_start               = std::chrono::steady_clock::now();
     const std::size_t capacity_limit = static_cast<std::size_t>(max_points_);
     const std::size_t effective_limit =
         (config.max_points > 0) ? std::min(capacity_limit, config.max_points) : capacity_limit;
@@ -500,9 +442,6 @@ int CloudPreprocessor::process(
         }
     }
 
-    const SensorToBaseTransform sensor_to_base =
-        SensorToBaseTransform::fromRowMajor3x4(tf_base_sensor_3x4);
-
     const float range_max_sq  = config.max_range_m * config.max_range_m;
     const float sensor_min_sq = config.sensor_min_range_m * config.sensor_min_range_m;
     const int input_blocks    = (num_input + kThreadsPerBlock - 1) / kThreadsPerBlock;
@@ -521,7 +460,8 @@ int CloudPreprocessor::process(
             d_indices_sorted_.data(), FetchTransformedPointAsVoxel{d_transformed_.data()}
         );
         auto out_iterator = thrust::make_transform_output_iterator(
-            reinterpret_cast<Point3f*>(d_points_.data()), FinalizeVoxelCentroid{d_counts_.data() + 1}
+            reinterpret_cast<Point3f*>(d_points_.data()),
+            FinalizeVoxelCentroid{d_counts_.data() + 1}
         );
         auto discard_keys = makeDiscardKeyIterator();
 
@@ -530,7 +470,6 @@ int CloudPreprocessor::process(
             encodeMortonPointsKernel<KeyT><<<input_blocks, kThreadsPerBlock, 0, stream_>>>(
                 d_source,
                 num_input,
-                sensor_to_base,
                 range_max_sq,
                 sensor_min_sq,
                 1.0f / effective_voxel_size,
@@ -558,7 +497,7 @@ int CloudPreprocessor::process(
             );
             if (sort_err != cudaSuccess) return false;
 
-            temp_bytes                    = d_cub_temp_.capacity();
+            temp_bytes                   = d_cub_temp_.capacity();
             const cudaError_t reduce_err = cub::DeviceReduce::ReduceByKey(
                 d_cub_temp_.data(),
                 temp_bytes,
@@ -599,7 +538,6 @@ int CloudPreprocessor::process(
         filterPointsWithoutVoxelizationKernel<<<input_blocks, kThreadsPerBlock, 0, stream_>>>(
             d_source,
             num_input,
-            sensor_to_base,
             range_max_sq,
             sensor_min_sq,
             d_points_.data(),
@@ -610,7 +548,11 @@ int CloudPreprocessor::process(
     }
 
     if (cudaMemcpyAsync(
-            h_counts_pinned_.data(), d_counts_.data(), 2 * sizeof(int), cudaMemcpyDeviceToHost, stream_
+            h_counts_pinned_.data(),
+            d_counts_.data(),
+            2 * sizeof(int),
+            cudaMemcpyDeviceToHost,
+            stream_
         ) != cudaSuccess) {
         return 0;
     }

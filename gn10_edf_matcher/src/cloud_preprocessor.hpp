@@ -18,16 +18,16 @@ namespace gn10::edf_matcher {
  * to bypass redundant CPU std::memcpy and/or PCIe host-to-device staging copies.
  */
 enum class InputMemoryKind : std::uint8_t {
-  HostPageable = 0,     ///< Standard CPU memory (std::memcpy -> pinned -> cudaMemcpyAsync H2D)
-  HostPinned = 1,       ///< Page-locked host memory (skip std::memcpy; cudaMemcpyAsync H2D)
-  DeviceOrManaged = 2,  ///< GPU device or CUDA unified/managed memory (skip memcpy & H2D copy)
+    HostPageable    = 0,  ///< Standard CPU memory (std::memcpy -> pinned -> cudaMemcpyAsync H2D)
+    HostPinned      = 1,  ///< Page-locked host memory (skip std::memcpy; cudaMemcpyAsync H2D)
+    DeviceOrManaged = 2,  ///< GPU device or CUDA unified/managed memory (skip memcpy & H2D copy)
 };
 
 /**
  * @brief Hash-free, deterministic GPU preprocessor and 3D Morton (Z-order) voxelizer.
  *
  * Replaces open-addressing hash tables, atomicCAS probing, and large per-frame memsets with:
- *   1. Single filter + TF + 3D Morton key kernel (32-bit key fast-path up to +-508 voxels/axis)
+ *   1. Single filter + 3D Morton key kernel (32-bit key fast-path up to +-508 voxels/axis)
  *   2. Bit-bounded cub::DeviceRadixSort::SortPairs on compact (KeyT, std::uint32_t index) pairs
  *   3. Fused cub::DeviceReduce::ReduceByKey writing centroids directly to d_points_ in 3D Z-order
  */
@@ -44,8 +44,6 @@ public:
      * @brief Upload, filter, and optionally voxelize an XYZ point cloud into GPU-resident memory.
      * @param points Input XYZ point array (12 B/pt).
      * @param count Number of input points.
-     * @param tf_base_sensor_3x4 Optional row-major 3x4 extrinsic transform (sensor -> base_link),
-     * or nullptr.
      * @param config Preprocessing parameters (max range, sensor minimum range, voxel size).
      * @param effective_voxel_size Effective voxel size in meters (<= 0 disables voxelization).
      * @param out_ms Output elapsed GPU+H2D preprocessing time in milliseconds.
@@ -55,7 +53,6 @@ public:
     int process(
         const Point3f* points,
         std::size_t count,
-        const float* tf_base_sensor_3x4,
         const PreprocessConfig& config,
         float effective_voxel_size,
         double& out_ms,

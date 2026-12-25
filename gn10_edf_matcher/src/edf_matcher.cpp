@@ -49,11 +49,7 @@ struct EdfMatcher::Impl {
     }
 
     int preprocessCloud(
-        const EdfMap& map,
-        const Point3f* points,
-        std::size_t count,
-        const float* tf_base_sensor_3x4,
-        double& out_preprocess_ms
+        const EdfMap& map, const Point3f* points, std::size_t count, double& out_preprocess_ms
     )
     {
         const EdfTexture& finest_edf       = map.levels().back();
@@ -61,12 +57,7 @@ struct EdfMatcher::Impl {
                                                  ? config.preprocess.voxel_size_m
                                                  : finest_edf.metadata().resolution;
         return preprocessor->process(
-            points,
-            count,
-            tf_base_sensor_3x4,
-            config.preprocess,
-            effective_voxel_size_m,
-            out_preprocess_ms
+            points, count, config.preprocess, effective_voxel_size_m, out_preprocess_ms
         );
     }
 };
@@ -94,11 +85,7 @@ void EdfMatcher::setConfig(const MatcherConfig& config)
 }
 
 MatchResult EdfMatcher::match(
-    const EdfMap& map,
-    const Point3f* points,
-    std::size_t count,
-    const Pose6D& prior,
-    const float* tf_base_sensor_3x4
+    const EdfMap& map, const Point3f* points, std::size_t count, const Pose6D& prior
 )
 {
     MatchResult result{};
@@ -112,10 +99,9 @@ MatchResult EdfMatcher::match(
         return result;
     }
 
-    const auto t_start   = std::chrono::steady_clock::now();
-    double preprocess_ms = 0.0;
-    const int valid_point_count =
-        impl_->preprocessCloud(map, points, count, tf_base_sensor_3x4, preprocess_ms);
+    const auto t_start          = std::chrono::steady_clock::now();
+    double preprocess_ms        = 0.0;
+    const int valid_point_count = impl_->preprocessCloud(map, points, count, preprocess_ms);
     if (valid_point_count < kMinValidMatchPoints) {
         result.status        = Status::TooFewPoints;
         result.used_points   = static_cast<std::size_t>(valid_point_count);
@@ -140,8 +126,7 @@ GlobalSearchResult EdfMatcher::relocalize(
     const EdfMap& map,
     const Point3f* points,
     std::size_t count,
-    const GlobalSearchConfig& search_config,
-    const float* tf_base_sensor_3x4
+    const GlobalSearchConfig& search_config
 )
 {
     GlobalSearchResult result{};
@@ -154,10 +139,9 @@ GlobalSearchResult EdfMatcher::relocalize(
         return result;
     }
 
-    const auto t_start   = std::chrono::steady_clock::now();
-    double preprocess_ms = 0.0;
-    const int valid_point_count =
-        impl_->preprocessCloud(map, points, count, tf_base_sensor_3x4, preprocess_ms);
+    const auto t_start          = std::chrono::steady_clock::now();
+    double preprocess_ms        = 0.0;
+    const int valid_point_count = impl_->preprocessCloud(map, points, count, preprocess_ms);
     if (valid_point_count < kMinValidMatchPoints) {
         result.status    = Status::TooFewPoints;
         const auto t_end = std::chrono::steady_clock::now();

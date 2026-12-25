@@ -250,19 +250,14 @@ Pose6D MotionPrior::predict(std::int64_t target_stamp_ns, bool planar_3dof) cons
         return predicted_pose;
     }
 
-    // Predict rotation
-    const Mat3 dR = integrateGyroSO3(imu_buffer_, last_stamp_ns_, target_stamp_ns);
+    // Predict rotation via SO(3) composition; in planar_3dof keep roll/pitch fixed at last_pose_.
+    const Mat3 dR          = integrateGyroSO3(imu_buffer_, last_stamp_ns_, target_stamp_ns);
+    const Mat3 R_current   = rpyToMat(last_pose_.roll, last_pose_.pitch, last_pose_.yaw);
+    const Mat3 R_predicted = matMul(R_current, dR);
+    predicted_pose.yaw     = std::atan2(R_predicted[3], R_predicted[0]);
     if (!planar_3dof) {
-        // SO(3)
-        const Mat3 R_current   = rpyToMat(last_pose_.roll, last_pose_.pitch, last_pose_.yaw);
-        const Mat3 R_predicted = matMul(R_current, dR);
-        predicted_pose.pitch   = std::asin(std::clamp(-R_predicted[6], -1.0f, 1.0f));
-        predicted_pose.roll    = std::atan2(R_predicted[7], R_predicted[8]);
-        predicted_pose.yaw     = std::atan2(R_predicted[3], R_predicted[0]);
-    } else {
-        // Yaw angle only prediction
-        const float dyaw   = std::atan2(dR[3], dR[0]);
-        predicted_pose.yaw = normalizeAngle(last_pose_.yaw + dyaw);
+        predicted_pose.pitch = std::asin(std::clamp(-R_predicted[6], -1.0f, 1.0f));
+        predicted_pose.roll  = std::atan2(R_predicted[7], R_predicted[8]);
     }
     return predicted_pose;
 }

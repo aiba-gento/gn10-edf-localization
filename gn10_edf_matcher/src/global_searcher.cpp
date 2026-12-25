@@ -17,15 +17,15 @@ namespace gn10::edf_matcher {
 
 namespace {
 
-constexpr int kMinValidGlobalSearchPoints    = 20;
-constexpr int kGlobalSearchTargetPoints      = 1000;
-constexpr float kPi                          = 3.14159265f;
-constexpr float kMinNmsDistanceXyM           = 1.5f;
-constexpr float kNmsDistanceStepScale        = 1.2f;
-constexpr float kNmsAngleYawRad              = 0.45f;
-constexpr float kIntermediateStepXyScale     = 0.35f;
-constexpr float kMinIntermediateStepYawRad   = 0.05f;
-constexpr float kIntermediateStepYawScale    = 0.5f;
+constexpr int kMinValidGlobalSearchPoints  = 20;
+constexpr int kGlobalSearchTargetPoints    = 1000;
+constexpr float kPi                        = 3.14159265f;
+constexpr float kMinNmsDistanceXyM         = 1.5f;
+constexpr float kNmsDistanceStepScale      = 1.2f;
+constexpr float kNmsAngleYawRad            = 0.45f;
+constexpr float kIntermediateStepXyScale   = 0.35f;
+constexpr float kMinIntermediateStepYawRad = 0.05f;
+constexpr float kIntermediateStepYawScale  = 0.5f;
 
 std::vector<Pose6D> extractTopKNms(
     const GridSpec& spec,
@@ -37,11 +37,9 @@ std::vector<Pose6D> extractTopKNms(
 {
     std::vector<int> sorted_indices(costs.size());
     std::iota(sorted_indices.begin(), sorted_indices.end(), 0);
-    std::sort(
-        sorted_indices.begin(),
-        sorted_indices.end(),
-        [&costs](int a, int b) { return costs[a] < costs[b]; }
-    );
+    std::sort(sorted_indices.begin(), sorted_indices.end(), [&costs](int a, int b) {
+        return costs[a] < costs[b];
+    });
 
     std::vector<Pose6D> selected_poses;
     selected_poses.reserve(top_k);
@@ -88,24 +86,23 @@ GlobalSearchResult GlobalSearcher::relocalize(
     const auto t_start = std::chrono::steady_clock::now();
     const int point_stride =
         (num_points > kGlobalSearchTargetPoints)
-            ? std::max(
-                  1,
-                  (num_points + kGlobalSearchTargetPoints / 2) / kGlobalSearchTargetPoints
-              )
+            ? std::max(1, (num_points + kGlobalSearchTargetPoints / 2) / kGlobalSearchTargetPoints)
             : 1;
 
     const EdfTexture& coarsest_edf = levels.front();
     GridSpec coarsest_grid{};
-    coarsest_grid.center.x             = 0.5f * (search_config.min_x_m + search_config.max_x_m);
-    coarsest_grid.center.y             = 0.5f * (search_config.min_y_m + search_config.max_y_m);
-    coarsest_grid.center.z             = search_config.z_center_m;
-    coarsest_grid.range_x_m            = 0.5f * (search_config.max_x_m - search_config.min_x_m);
-    coarsest_grid.range_y_m            = 0.5f * (search_config.max_y_m - search_config.min_y_m);
-    coarsest_grid.step_xy_m            = search_config.step_xy_m;
-    coarsest_grid.range_z_m            = search_config.z_range_m;
-    coarsest_grid.step_z_m             = (search_config.z_range_m > 1e-4f) ? search_config.z_step_m : 1.0f;
-    coarsest_grid.range_yaw_rad        = kPi;
-    coarsest_grid.step_yaw_rad         = search_config.step_yaw_rad;
+    coarsest_grid.center.x      = 0.5f * (search_config.min_x_m + search_config.max_x_m);
+    coarsest_grid.center.y      = 0.5f * (search_config.min_y_m + search_config.max_y_m);
+    coarsest_grid.center.z      = search_config.z_center_m;
+    coarsest_grid.center.roll   = search_config.roll_rad;
+    coarsest_grid.center.pitch  = search_config.pitch_rad;
+    coarsest_grid.range_x_m     = 0.5f * (search_config.max_x_m - search_config.min_x_m);
+    coarsest_grid.range_y_m     = 0.5f * (search_config.max_y_m - search_config.min_y_m);
+    coarsest_grid.step_xy_m     = search_config.step_xy_m;
+    coarsest_grid.range_z_m     = search_config.z_range_m;
+    coarsest_grid.step_z_m      = (search_config.z_range_m > 1e-4f) ? search_config.z_step_m : 1.0f;
+    coarsest_grid.range_yaw_rad = kPi;
+    coarsest_grid.step_yaw_rad  = search_config.step_yaw_rad;
     coarsest_grid.max_dist_thresh_m    = coarsest_edf.metadata().max_dist;
     coarsest_grid.distance_weight_r0_m = config_.distance_weight_r0_m;
     coarsest_grid.point_stride         = point_stride;
@@ -174,9 +171,9 @@ GlobalSearchResult GlobalSearcher::relocalize(
             }
         }
         std::sort(
-            level_scored_poses.begin(),
-            level_scored_poses.end(),
-            [](const auto& a, const auto& b) { return a.second < b.second; }
+            level_scored_poses.begin(), level_scored_poses.end(), [](const auto& a, const auto& b) {
+                return a.second < b.second;
+            }
         );
         candidates.clear();
         const std::size_t keep_count = std::min(level_scored_poses.size(), search_config.top_k);
@@ -197,11 +194,9 @@ GlobalSearchResult GlobalSearcher::relocalize(
             refined_poses.push_back({match_result.pose, match_result.cost});
         }
     }
-    std::sort(
-        refined_poses.begin(),
-        refined_poses.end(),
-        [](const auto& a, const auto& b) { return a.second < b.second; }
-    );
+    std::sort(refined_poses.begin(), refined_poses.end(), [](const auto& a, const auto& b) {
+        return a.second < b.second;
+    });
 
     const auto t_end = std::chrono::steady_clock::now();
     result.refine_ms = std::chrono::duration<double, std::milli>(t_end - t_coarse).count();

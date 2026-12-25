@@ -74,10 +74,6 @@ MatchResult LocalTracker::track(
 
     Pose6D current_pose = prior_pose;
     float current_cost  = std::numeric_limits<float>::max();
-    if (config_.dof_mode == DofMode::Mode3DoF) {
-        current_pose.roll  = 0.0f;
-        current_pose.pitch = 0.0f;
-    }
 
     // Coarse parallel grid
     GridSpec coarse_grid{};
