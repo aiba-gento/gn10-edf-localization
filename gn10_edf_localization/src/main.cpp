@@ -3,7 +3,7 @@
 
 #include "gn10_edf_localization/localization_node.hpp"
 
-int main(int argc, char const* argv[])
+int main(int argc, char** argv)
 {
     rclcpp::init(argc, argv);
     auto node = std::make_shared<gn10::edf_localization::LocalizationNode>();
