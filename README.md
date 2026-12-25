@@ -1,6 +1,6 @@
 # gn10-edf-localization
 
-Direct map->base_link 3D LiDAR localization via CUDA 3D EDF. Fast, simple, and odometry-free.
+GPU-Accelerated Self-Localization Using Distance Field Grids and Simple-Scan LiDAR
 
 > [!NOTE]
 > Work in Progress — Active development for 6-DoF.
