@@ -45,7 +45,7 @@ ament_target_dependencies(localization_component
   tf2_ros
 )
 
-rclcpp_components_resister_nodes(localization_component
+rclcpp_components_register_nodes(localization_component
   "gn10::localization::LocalizationNode"
 )
 
