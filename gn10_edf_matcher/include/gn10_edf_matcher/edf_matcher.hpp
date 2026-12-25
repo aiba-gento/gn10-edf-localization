@@ -18,19 +18,14 @@ public:
     EdfMatcher& operator=(const EdfMatcher&) = delete;
 
     MatchResult match(
-        const EdfMap& map,
-        const Point3f* points,
-        std::size_t count,
-        const Pose6D& prior,
-        const float* tf_base_sensor_3x4 = nullptr
+        const EdfMap& map, const Point3f* points, std::size_t count, const Pose6D& prior
     );
 
     GlobalSearchResult relocalize(
         const EdfMap& map,
         const Point3f* points,
         std::size_t count,
-        const GlobalSearchConfig& search_config,
-        const float* tf_base_sensor_3x4 = nullptr
+        const GlobalSearchConfig& search_config
     );
 
     const MatcherConfig& config() const;
