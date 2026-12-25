@@ -70,3 +70,7 @@ Testing/
 # ROS2
 install
 log
+
+# Editor
+.vscode/
+!.vscode/settings.json
