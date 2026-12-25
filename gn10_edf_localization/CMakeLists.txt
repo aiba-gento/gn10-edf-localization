@@ -10,8 +10,6 @@ endif()
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
-
-find_package(CUDAToolkit REQUIRED) # for gn10_edf_core
 find_package(gn10_edf_matcher REQUIRED)
 find_package(gn10_motion_prior REQUIRED)
 
@@ -23,17 +21,56 @@ find_package(std_srvs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 
+add_library(localization_component SHARED
+  src/localization_node.cpp
+)
 
-if(BUILD_TESTING)
-  find_package(ament_lint_auto REQUIRED)
-  # the following line skips the linter which checks for copyrights
-  # comment the line when a copyright and license is added to all source files
-  set(ament_cmake_copyright_FOUND TRUE)
-  # the following line skips cpplint (only works in a git repo)
-  # comment the line when this package is in a git repo and when
-  # a copyright and license is added to all source files
-  set(ament_cmake_cpplint_FOUND TRUE)
-  ament_lint_auto_find_test_dependencies()
-endif()
+target_include_directories(localization_component PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>
+)
+
+target_link_libraries(localization_component
+  gn10_motion_prior::motion_prior
+  gn10_edf_matcher::edf_matcher
+)
+
+ament_target_dependencies(localization_component
+  rclcpp
+  rclcpp_components
+  sensor_msgs
+  geometry_msgs
+  std_srvs
+  tf2
+  tf2_ros
+)
+
+rclcpp_components_resister_nodes(localization_component
+  "gn10::localization::LocalizationNode"
+)
+
+add_executable(localization_node
+  src/main.cpp
+)
+
+target_link_libraries(localization_node localization_component)
+
+install(TARGETS localization_component
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin
+)
+
+install(TARGETS localization_node
+  DESTINATION lib/${PROJECT_NAME}
+)
+
+install(DIRECTORY include/ 
+  DESTINATION include
+)
+
+install(DIRECTORY config launch
+  DESTINATION share/${PROJECT_NAME}
+)
 
 ament_package()
