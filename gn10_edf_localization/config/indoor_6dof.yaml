@@ -1,0 +1,24 @@
+/**:
+  ros__parameters:
+    edf_paths: []                 # Single .edf8 path or coarse-to-fine pyramid list
+    use_3dof: false
+    max_range_m: 20.0
+    sensor_min_range_m: 0.15
+    voxel_size_m: 0.0             # <= 0 auto-matches EDF resolution (e.g. 0.05m)
+
+    set_initial_pose: false
+    initial_pose:
+      x: 0.0
+      y: 0.0
+      z: 0.0
+      yaw: 0.0
+
+    prior:
+      use_constant_velocity: true
+      use_imu_rotation: true
+      accumulation_window_s: 0.08
+
+    frames:
+      map: "map"
+      base: "base_link"
+    publish_tf: true
