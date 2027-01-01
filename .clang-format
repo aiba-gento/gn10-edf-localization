@@ -1,5 +1,22 @@
 BasedOnStyle: Google
+IndentWidth: 4
+AccessModifierOffset: -4
 ColumnLimit: 100
-IndentWidth: 2
+PointerAlignment: Left
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterClass: true
+  AfterFunction: true
+AlignAfterOpenBracket: BlockIndent
+BinPackParameters: false
+BinPackArguments: false
+AllowAllArgumentsOnNextLine: true
+AllowAllParametersOfDeclarationOnNextLine: true
+AlignConsecutiveAssignments: Consecutive
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortFunctionsOnASingleLine: Empty
+SpacesBeforeTrailingComments: 2
 BreakStringLiterals: false
+ReflowComments: false
 SortIncludes: CaseSensitive
+IncludeBlocks: Preserve
