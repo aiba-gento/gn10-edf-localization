@@ -58,8 +58,6 @@ struct PreprocessConfig {
 
 struct TrackConfig {
     DofMode dof_mode{DofMode::Mode6DoF};
-    // Distance decay w = 1 / (1 + (r / r0)^2); <= 0 disables [m]
-    float distance_weight_r0_m{10.0f};
     // Clipped L1 saturation threshold [m] (capped at edf.max_dist)
     float max_dist_thresh_m{0.25f};
     // Post-Level-0 Fine Inlier Gating (Trimmed-EDF, Clipped L1)

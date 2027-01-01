@@ -147,7 +147,6 @@ struct DevicePipelineState {
     int inlier_count;
     const float4* active_points;
     int active_count;
-    const float* active_weight_sum;
 };
 
 __device__ __forceinline__ float normalizeAngleDevice(float angle)
@@ -156,60 +155,27 @@ __device__ __forceinline__ float normalizeAngleDevice(float angle)
     return remainderf(angle, kTwoPi);
 }
 
-__device__ __forceinline__ float warpReduceSum(float value)
-{
-    for (int offset = kWarpSize >> 1; offset > 0; offset >>= 1) {
-        value += __shfl_down_sync(0xffffffffu, value, offset);
-    }
-    return value;
-}
-
-__global__ void packWeightedPointsKernel(
+__global__ void packPointsKernel(
     const float* __restrict__ src_points,
     int num_sampled,
     int stride,
-    float inv_weight_r0_sq,
-    float4* __restrict__ dst_weighted_points,
-    float* __restrict__ out_weight_sum
+    float4* __restrict__ dst_packed_points
 )
 {
-    constexpr int kWarps = kPackThreads / kWarpSize;
-    __shared__ float shared_warp_weight[kWarps];
-
     const int sample_index = blockIdx.x * blockDim.x + threadIdx.x;
-    const int lane_id      = threadIdx.x & (kWarpSize - 1);
-    const int warp_id      = threadIdx.x >> 5;
-
-    float weight = 0.0f;
-    if (sample_index < num_sampled) {
-        const int src_index = sample_index * stride;
-        const float local_x = src_points[src_index * 3 + 0];
-        const float local_y = src_points[src_index * 3 + 1];
-        const float local_z = src_points[src_index * 3 + 2];
-        const float dist_sq = local_x * local_x + local_y * local_y + local_z * local_z;
-        weight = (inv_weight_r0_sq > 0.0f) ? (1.0f / (1.0f + dist_sq * inv_weight_r0_sq)) : 1.0f;
-        dst_weighted_points[sample_index] = make_float4(local_x, local_y, local_z, weight);
-    }
-
-    weight = warpReduceSum(weight);
-    if (lane_id == 0) shared_warp_weight[warp_id] = weight;
-    __syncthreads();
-
-    if (warp_id == 0) {
-        float block_weight = (lane_id < kWarps) ? shared_warp_weight[lane_id] : 0.0f;
-        block_weight       = warpReduceSum(block_weight);
-        if (lane_id == 0 && block_weight > 0.0f) {
-            atomicAdd(out_weight_sum, block_weight);
-        }
-    }
+    if (sample_index >= num_sampled) return;
+    const int src_index             = sample_index * stride;
+    const float local_x             = src_points[src_index * 3 + 0];
+    const float local_y             = src_points[src_index * 3 + 1];
+    const float local_z             = src_points[src_index * 3 + 2];
+    dst_packed_points[sample_index] = make_float4(local_x, local_y, local_z, 0.0f);
 }
 
 // Core 2D Pose-Tiled evaluation body shared between Host-centered and Device-centered launches.
 __device__ __forceinline__ void evaluatePoseTile2DBody(
     const EdfQueryParams& edf,
-    const float4* __restrict__ weighted_points,
+    const float4* __restrict__ packed_points,
     int num_points,
-    const float* __restrict__ d_weight_sum,
     const Pose6D& center,
     const GridAxes6D& axes,
     int total_poses,
@@ -221,8 +187,7 @@ __device__ __forceinline__ void evaluatePoseTile2DBody(
     const int pose_index  = blockIdx.x * kPoseBlockThreads + threadIdx.x;
     const bool valid_pose = (pose_index < total_poses);
 
-    const float total_weight = *d_weight_sum;
-    if (num_points <= 0 || total_weight <= 1e-6f) {
+    if (num_points <= 0) {
         if (blockIdx.y == 0 && valid_pose) {
             out_costs[pose_index] = max_dist_thresh_m;
         }
@@ -245,7 +210,7 @@ __device__ __forceinline__ void evaluatePoseTile2DBody(
     for (int tile_begin = point_begin; tile_begin < point_end; tile_begin += kPointTileSize) {
         const int tile_count = min(kPointTileSize, point_end - tile_begin);
         for (int k = threadIdx.x; k < tile_count; k += kPoseBlockThreads) {
-            shared_points[k] = weighted_points[tile_begin + k];
+            shared_points[k] = packed_points[tile_begin + k];
         }
         __syncthreads();
 
@@ -260,7 +225,6 @@ __device__ __forceinline__ void evaluatePoseTile2DBody(
                 const float grid_z = grid_transform.r20 * point.x + grid_transform.r21 * point.y +
                                      grid_transform.r22 * point.z + grid_transform.tz;
                 cost_sum +=
-                    point.w *
                     fminf(tex3D<float>(edf.texture, grid_x, grid_y, grid_z), normalized_thresh);
             }
         }
@@ -268,7 +232,7 @@ __device__ __forceinline__ void evaluatePoseTile2DBody(
     }
 
     if (valid_pose) {
-        const float normalized_cost = (cost_sum * edf.max_dist) / total_weight;
+        const float normalized_cost = (cost_sum * edf.max_dist) / static_cast<float>(num_points);
         if (gridDim.y == 1) {
             out_costs[pose_index] = normalized_cost;
         } else {
@@ -279,9 +243,8 @@ __device__ __forceinline__ void evaluatePoseTile2DBody(
 
 __global__ void evaluateGrid2DKernel(
     EdfQueryParams edf,
-    const float4* __restrict__ weighted_points,
+    const float4* __restrict__ packed_points,
     int num_points,
-    const float* __restrict__ d_weight_sum,
     Pose6D center,
     GridAxes6D axes,
     int total_poses,
@@ -292,9 +255,8 @@ __global__ void evaluateGrid2DKernel(
     __shared__ float4 shared_points[kPointTileSize];
     evaluatePoseTile2DBody(
         edf,
-        weighted_points,
+        packed_points,
         num_points,
-        d_weight_sum,
         center,
         axes,
         total_poses,
@@ -309,16 +271,14 @@ __global__ void initPipelineStateKernel(
     Pose6D initial_pose,
     float initial_cost,
     const float4* full_points,
-    int num_points,
-    const float* full_weight_sum
+    int num_points
 )
 {
-    state->pose              = initial_pose;
-    state->cost              = initial_cost;
-    state->inlier_count      = num_points;
-    state->active_points     = full_points;
-    state->active_count      = num_points;
-    state->active_weight_sum = full_weight_sum;
+    state->pose          = initial_pose;
+    state->cost          = initial_cost;
+    state->inlier_count  = num_points;
+    state->active_points = full_points;
+    state->active_count  = num_points;
 }
 
 __global__ void evaluateDeviceCenteredGrid2DKernel(
@@ -335,7 +295,6 @@ __global__ void evaluateDeviceCenteredGrid2DKernel(
         edf,
         state->active_points,
         state->active_count,
-        state->active_weight_sum,
         state->pose,
         axes,
         total_poses,
@@ -414,13 +373,10 @@ __global__ void filterInliersAtDevicePoseKernel(
     float gate_dist_m,
     float4* __restrict__ out_inlier_points,
     int max_out_points,
-    int* __restrict__ out_inlier_count,
-    float* __restrict__ out_weight_sum
+    int* __restrict__ out_inlier_count
 )
 {
-    constexpr int kWarps = kPackThreads / kWarpSize;
     __shared__ RigidTransform3D shared_transform;
-    __shared__ float shared_warp_weight[kWarps];
 
     if (threadIdx.x == 0) {
         shared_transform = RigidTransform3D::fromPoseToEdfGrid(state->pose, edf);
@@ -430,10 +386,6 @@ __global__ void filterInliersAtDevicePoseKernel(
     const RigidTransform3D grid_transform = shared_transform;
     const float normalized_gate           = gate_dist_m * edf.inv_max_dist;
     const int point_index                 = blockIdx.x * blockDim.x + threadIdx.x;
-    const int lane_id                     = threadIdx.x & (kWarpSize - 1);
-    const int warp_id                     = threadIdx.x >> 5;
-
-    float accepted_weight = 0.0f;
     if (point_index < num_points) {
         const float4 point = full_points[point_index];
         const float grid_x = grid_transform.r00 * point.x + grid_transform.r01 * point.y +
@@ -446,20 +398,7 @@ __global__ void filterInliersAtDevicePoseKernel(
             const int write_index = atomicAdd(out_inlier_count, 1);
             if (write_index < max_out_points) {
                 out_inlier_points[write_index] = point;
-                accepted_weight                = point.w;
             }
-        }
-    }
-
-    accepted_weight = warpReduceSum(accepted_weight);
-    if (lane_id == 0) shared_warp_weight[warp_id] = accepted_weight;
-    __syncthreads();
-
-    if (warp_id == 0) {
-        float block_weight = (lane_id < kWarps) ? shared_warp_weight[lane_id] : 0.0f;
-        block_weight       = warpReduceSum(block_weight);
-        if (lane_id == 0 && block_weight > 0.0f) {
-            atomicAdd(out_weight_sum, block_weight);
         }
     }
 }
@@ -469,16 +408,14 @@ __global__ void commitInlierGateKernel(
     const int* __restrict__ d_inlier_count,
     int max_out_points,
     int min_inliers,
-    const float4* inlier_points,
-    const float* inlier_weight_sum
+    const float4* inlier_points
 )
 {
     const int inlier_count = min(*d_inlier_count, max_out_points);
     state->inlier_count    = inlier_count;
     if (inlier_count >= min_inliers) {
-        state->active_points     = inlier_points;
-        state->active_count      = inlier_count;
-        state->active_weight_sum = inlier_weight_sum;
+        state->active_points = inlier_points;
+        state->active_count  = inlier_count;
     }
 }
 
@@ -504,7 +441,6 @@ int choosePointSplits(int pose_blocks, int active_points)
 GridEvaluator::GridEvaluator(cudaStream_t stream) : stream_(stream)
 {
     d_inlier_count_.allocate(1);
-    d_weight_sums_.allocate(2);
     d_argmin_result_.allocate(sizeof(cub::KeyValuePair<int, float>));
     h_argmin_result_.allocate(sizeof(cub::KeyValuePair<int, float>));
     d_pipeline_state_.allocate(sizeof(DevicePipelineState) + sizeof(PipelineResult));
@@ -514,12 +450,11 @@ GridEvaluator::GridEvaluator(cudaStream_t stream) : stream_(stream)
 bool GridEvaluator::ensurePointCapacity(int num_points)
 {
     const std::size_t required_points = static_cast<std::size_t>(std::max(1, num_points));
-    if (required_points > d_weighted_points_.capacity()) {
+    if (required_points > d_packed_points_.capacity()) {
         const std::size_t new_capacity = std::max<std::size_t>(
-            required_points, std::max<std::size_t>(16384, d_weighted_points_.capacity() * 2)
+            required_points, std::max<std::size_t>(16384, d_packed_points_.capacity() * 2)
         );
-        if (!d_weighted_points_.allocate(new_capacity) ||
-            !d_inlier_points_.allocate(new_capacity)) {
+        if (!d_packed_points_.allocate(new_capacity) || !d_inlier_points_.allocate(new_capacity)) {
             return false;
         }
     }
@@ -573,20 +508,9 @@ bool GridEvaluator::evaluate(
 
     if (!ensureCostCapacity(total_poses) || !ensurePointCapacity(num_sampled)) return false;
 
-    const float inv_weight_r0_sq =
-        (spec.distance_weight_r0_m > 1e-4f)
-            ? (1.0f / (spec.distance_weight_r0_m * spec.distance_weight_r0_m))
-            : 0.0f;
-
-    cudaMemsetAsync(d_weight_sums_.data(), 0, sizeof(float), stream_);
     const int pack_blocks = (num_sampled + kPackThreads - 1) / kPackThreads;
-    packWeightedPointsKernel<<<pack_blocks, kPackThreads, 0, stream_>>>(
-        d_points,
-        num_sampled,
-        stride,
-        inv_weight_r0_sq,
-        d_weighted_points_.data(),
-        d_weight_sums_.data()
+    packPointsKernel<<<pack_blocks, kPackThreads, 0, stream_>>>(
+        d_points, num_sampled, stride, d_packed_points_.data()
     );
 
     const int pose_blocks  = (total_poses + kPoseBlockThreads - 1) / kPoseBlockThreads;
@@ -599,9 +523,8 @@ bool GridEvaluator::evaluate(
 
     evaluateGrid2DKernel<<<dim3(pose_blocks, point_splits), kPoseBlockThreads, 0, stream_>>>(
         makeEdfQueryParams(edf),
-        d_weighted_points_.data(),
+        d_packed_points_.data(),
         num_sampled,
-        d_weight_sums_.data(),
         spec.center,
         axes,
         total_poses,
@@ -649,35 +572,21 @@ bool GridEvaluator::evaluate(
 }
 
 bool GridEvaluator::beginPipeline(
-    const float* d_points,
-    int num_points,
-    float distance_weight_r0_m,
-    const Pose6D& initial_pose,
-    float initial_cost
+    const float* d_points, int num_points, const Pose6D& initial_pose, float initial_cost
 )
 {
     if (!d_points || num_points <= 0) return false;
     if (!ensurePointCapacity(num_points)) return false;
     pipeline_max_points_ = num_points;
 
-    const float inv_weight_r0_sq = (distance_weight_r0_m > 1e-4f)
-                                       ? (1.0f / (distance_weight_r0_m * distance_weight_r0_m))
-                                       : 0.0f;
-
-    cudaMemsetAsync(d_weight_sums_.data(), 0, sizeof(float), stream_);
     const int pack_blocks = (num_points + kPackThreads - 1) / kPackThreads;
-    packWeightedPointsKernel<<<pack_blocks, kPackThreads, 0, stream_>>>(
-        d_points, num_points, 1, inv_weight_r0_sq, d_weighted_points_.data(), d_weight_sums_.data()
+    packPointsKernel<<<pack_blocks, kPackThreads, 0, stream_>>>(
+        d_points, num_points, 1, d_packed_points_.data()
     );
 
     auto* d_state = reinterpret_cast<DevicePipelineState*>(d_pipeline_state_.data());
     initPipelineStateKernel<<<1, 1, 0, stream_>>>(
-        d_state,
-        initial_pose,
-        initial_cost,
-        d_weighted_points_.data(),
-        num_points,
-        d_weight_sums_.data()
+        d_state, initial_pose, initial_cost, d_packed_points_.data(), num_points
     );
     return true;
 }
@@ -722,29 +631,22 @@ bool GridEvaluator::enqueueInlierGate(const EdfTexture& edf, float gate_dist_m, 
     if (!edf.valid() || pipeline_max_points_ <= 0) return false;
 
     cudaMemsetAsync(d_inlier_count_.data(), 0, sizeof(int), stream_);
-    cudaMemsetAsync(d_weight_sums_.data() + 1, 0, sizeof(float), stream_);
 
     auto* d_state            = reinterpret_cast<DevicePipelineState*>(d_pipeline_state_.data());
     const int max_out_points = static_cast<int>(d_inlier_points_.capacity());
     const int blocks         = (pipeline_max_points_ + kPackThreads - 1) / kPackThreads;
     filterInliersAtDevicePoseKernel<<<blocks, kPackThreads, 0, stream_>>>(
         makeEdfQueryParams(edf),
-        d_weighted_points_.data(),
+        d_packed_points_.data(),
         pipeline_max_points_,
         d_state,
         gate_dist_m,
         d_inlier_points_.data(),
         max_out_points,
-        d_inlier_count_.data(),
-        d_weight_sums_.data() + 1
+        d_inlier_count_.data()
     );
     commitInlierGateKernel<<<1, 1, 0, stream_>>>(
-        d_state,
-        d_inlier_count_.data(),
-        max_out_points,
-        min_inliers,
-        d_inlier_points_.data(),
-        d_weight_sums_.data() + 1
+        d_state, d_inlier_count_.data(), max_out_points, min_inliers, d_inlier_points_.data()
     );
     return true;
 }

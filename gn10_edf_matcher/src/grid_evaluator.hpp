@@ -20,7 +20,6 @@ struct GridSpec {
     float range_yaw_rad{0.0f}, step_yaw_rad{1.0f};
     float range_rp_rad{0.0f}, step_rp_rad{1.0f};
     float max_dist_thresh_m{0.20f};
-    float distance_weight_r0_m{10.0f};
     int point_stride{1};
 };
 
@@ -62,7 +61,6 @@ public:
     bool beginPipeline(
         const float* d_points,
         int num_points,
-        float distance_weight_r0_m,
         const Pose6D& initial_pose,
         float initial_cost
     );
@@ -97,9 +95,8 @@ private:
     PinnedHostBuffer<std::uint8_t> h_argmin_result_;
     DeviceBuffer<std::uint8_t> d_argmin_temp_;
 
-    DeviceBuffer<float4> d_weighted_points_;
+    DeviceBuffer<float4> d_packed_points_;
     DeviceBuffer<float4> d_inlier_points_;
-    DeviceBuffer<float> d_weight_sums_;  // [0] = primary sum, [1] = gated inlier sum
     DeviceBuffer<int> d_inlier_count_;
 
     DeviceBuffer<std::uint8_t> d_pipeline_state_;

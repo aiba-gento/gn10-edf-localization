@@ -347,9 +347,9 @@ bool buildEdf(
         const std::size_t stride_z = static_cast<std::size_t>(size_x) * size_y;
 
         const AxisSliceLayout axis_layouts[3] = {
-            {size_x, size_y, size_y * size_z, stride_x, stride_y, stride_z}, // X-axis
-            {size_y, size_x, size_x * size_z, stride_y, stride_x, stride_z}, // Y-axis
-            {size_z, size_x, size_x * size_y, stride_z, stride_x, stride_y}, // Z-axis
+            {size_x, size_y, size_y * size_z, stride_x, stride_y, stride_z},  // X-axis
+            {size_y, size_x, size_x * size_z, stride_y, stride_x, stride_z},  // Y-axis
+            {size_z, size_x, size_x * size_y, stride_z, stride_x, stride_y},  // Z-axis
         };
 
         for (const AxisSliceLayout& layout : axis_layouts) {

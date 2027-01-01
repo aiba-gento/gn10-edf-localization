@@ -85,9 +85,8 @@ MatchResult LocalTracker::track(
     coarse_grid.step_z_m             = coarse_step_z_m;
     coarse_grid.range_yaw_rad        = coarse_range_yaw_rad;
     coarse_grid.step_yaw_rad         = coarse_step_yaw_rad;
-    coarse_grid.max_dist_thresh_m    = max_dist_thresh_m;
-    coarse_grid.distance_weight_r0_m = config_.distance_weight_r0_m;
-    coarse_grid.point_stride         = point_stride;
+    coarse_grid.max_dist_thresh_m = max_dist_thresh_m;
+    coarse_grid.point_stride      = point_stride;
 
     Pose6D best_coarse_pose = current_pose;
     float best_coarse_cost  = std::numeric_limits<float>::max();
@@ -140,9 +139,7 @@ MatchResult LocalTracker::track(
     // GPU-Resident Alternating SplitGrid Cascade
     current_pose = best_coarse_pose;
     current_cost = best_coarse_cost;
-    if (!evaluator.beginPipeline(
-            d_points, num_points, config_.distance_weight_r0_m, current_pose, current_cost
-        )) {
+    if (!evaluator.beginPipeline(d_points, num_points, current_pose, current_cost)) {
         result.status = Status::MatchFailed;
         return result;
     }
